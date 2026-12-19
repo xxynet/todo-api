@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { Category, Todo, TodoItem, TodoUpdatePayload } from '../api/types'
-import { confirmCompletion } from '../composables/subtasks'
+import DateTimePicker from './DateTimePicker.vue'
 import { ApiError, getErrorMessage } from '../api/client'
 import { createTodo, updateTodo } from '../api/todos'
 import { useSession } from '../stores/session'
@@ -37,7 +37,6 @@ const categoryOptions = computed<AppSelectOption<string>[]>(() => [
 const form = reactive({
   title: '',
   description: '',
-  completed: false,
   categoryId: 'none',
   tags: [] as string[],
   startAt: '',
@@ -59,7 +58,6 @@ function resetForm(): void {
   const todo = props.todo
   form.title = todo?.title ?? ''
   form.description = todo?.description ?? ''
-  form.completed = todo?.completed ?? false
   form.categoryId = todo?.category_id != null ? String(todo.category_id) : 'none'
   form.tags = todo ? [...todo.tags] : []
   form.startAt = todo?.scheduled_start_at
@@ -103,9 +101,7 @@ async function submit(): Promise<void> {
   submitting.value = true
   formError.value = ''
   try {
-    const confirmation = props.todo && !props.todo.completed && form.completed && confirmCompletion(props.todo)
-    if (confirmation && !(await confirmation)) return
-    const saved = isEdit.value ? await patchExisting(!!confirmation) : await createNew()
+    const saved = isEdit.value ? await patchExisting() : await createNew()
     if (saved !== null) {
       toast.success(isEdit.value ? t('todoForm.updated') : t('todoForm.created'))
       emit('saved', saved)
@@ -127,7 +123,6 @@ async function createNew(): Promise<Todo> {
     user_id: me.id,
     title: form.title.trim(),
     description: form.description.trim() || null,
-    completed: form.completed,
     category_id: form.categoryId === 'none' ? null : Number(form.categoryId),
     tags: [...form.tags],
     scheduled_start_at: toIsoDateTime(form.startAt),
@@ -135,18 +130,15 @@ async function createNew(): Promise<Todo> {
   })
 }
 
-async function patchExisting(completeSubtasks: boolean): Promise<Todo | null> {
+async function patchExisting(): Promise<Todo | null> {
   const original = props.todo!
   const changes: TodoUpdatePayload = {}
-  if (completeSubtasks) changes.complete_subtasks = true
 
   const title = form.title.trim()
   if (title !== original.title) changes.title = title
 
   const description = form.description.trim() || null
   if (description !== original.description) changes.description = description
-
-  if (form.completed !== original.completed) changes.completed = form.completed
 
   const categoryId = form.categoryId === 'none' ? null : Number(form.categoryId)
   if (!isSubtask.value && categoryId !== original.category_id) changes.category_id = categoryId
@@ -194,23 +186,15 @@ async function patchExisting(completeSubtasks: boolean): Promise<Todo | null> {
         ></textarea>
       </div>
 
-      <div class="form-row">
-        <div v-if="!isSubtask" class="field">
-          <label>{{ t('todoForm.categoryLabel') }}</label>
-          <AppSelect
-            v-model="form.categoryId"
-            block
-            :options="categoryOptions"
-            :placeholder="t('todoForm.categoryPlaceholder')"
-            :aria-label="t('todoForm.categoryLabel')"
-          />
-        </div>
-        <div class="field field-checkbox">
-          <label class="checkbox-label">
-            <input v-model="form.completed" type="checkbox" />
-            <span>{{ t('todoForm.completedLabel') }}</span>
-          </label>
-        </div>
+      <div v-if="!isSubtask" class="field">
+        <label>{{ t('todoForm.categoryLabel') }}</label>
+        <AppSelect
+          v-model="form.categoryId"
+          block
+          :options="categoryOptions"
+          :placeholder="t('todoForm.categoryPlaceholder')"
+          :aria-label="t('todoForm.categoryLabel')"
+        />
       </div>
 
       <div class="field">
@@ -221,11 +205,11 @@ async function patchExisting(completeSubtasks: boolean): Promise<Todo | null> {
       <div class="form-row">
         <div class="field">
           <label for="todo-start">{{ t('todoForm.startLabel') }}</label>
-          <input id="todo-start" v-model="form.startAt" type="datetime-local" />
+          <DateTimePicker id="todo-start" v-model="form.startAt" :label="t('todoForm.startLabel')" />
         </div>
         <div class="field">
           <label for="todo-end">{{ t('todoForm.endLabel') }}</label>
-          <input id="todo-end" v-model="form.endAt" type="datetime-local" />
+          <DateTimePicker id="todo-end" v-model="form.endAt" :initial="form.startAt" :label="t('todoForm.endLabel')" />
         </div>
       </div>
       <p v-if="errors.schedule" class="field-error">{{ errors.schedule }}</p>
