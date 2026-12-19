@@ -150,8 +150,11 @@ async function patchExisting(): Promise<Todo | null> {
 
   const startIso = toIsoDateTime(form.startAt)
   const endIso = toIsoDateTime(form.endAt)
-  if (!sameInstant(startIso, original.scheduled_start_at)) changes.scheduled_start_at = startIso
-  if (!sameInstant(endIso, original.scheduled_end_at)) changes.scheduled_end_at = endIso
+  // 同时提交起止时间，避免后端将 UTC 时间与 SQLite 读出的无时区时间混合比较。
+  if (!sameInstant(startIso, original.scheduled_start_at) || !sameInstant(endIso, original.scheduled_end_at)) {
+    changes.scheduled_start_at = startIso
+    changes.scheduled_end_at = endIso
+  }
 
   if (Object.keys(changes).length === 0) return null
   return updateTodo(original.id, changes)
