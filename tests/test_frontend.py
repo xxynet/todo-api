@@ -1,9 +1,22 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+
+
+def test_default_hosting_uses_frontend_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FRONTEND_DIST_DIR", raising=False)
+    for directory in ("frontend", "data"):
+        dist = tmp_path / directory / "dist"
+        dist.mkdir(parents=True)
+        (dist / "index.html").write_text(directory, encoding="utf-8")
+
+    with TestClient(create_app(Settings(serve_frontend=True))) as client:
+        assert client.get("/").text == "frontend"
 
 
 def test_frontend_is_served_when_a_build_is_available(tmp_path: Path) -> None:

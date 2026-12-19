@@ -40,9 +40,24 @@ The server listens on `http://127.0.0.1:5236` by default.
 - TODO endpoints: `/api/v1/todos`
 - Category endpoints: `/api/v1/categories`
 
-### Optional frontend hosting
+### Frontend development and hosting
 
-The API serves a built frontend automatically when `data/dist/index.html` exists.
+The [Vue 3 frontend](frontend/README.md) lives in `frontend/`. With Node.js 22.12+ and npm installed, run these commands from the repository root in a second terminal:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` to `http://127.0.0.1:5236` by default.
+
+To serve the frontend locally through FastAPI, build it from the repository root:
+
+```powershell
+npm --prefix frontend run build
+```
+
+FastAPI mounts the frontend when `frontend/dist/index.html` exists at startup. Restart the API after the first build. If your `.env` overrides `FRONTEND_DIST_DIR`, update it to `frontend/dist` or remove the override.
 
 The frontend is then available at `http://127.0.0.1:5236/`. Client-side routes fall back to `index.html`; missing static assets still return `404`. API routes and Swagger UI keep their existing paths. Set `SERVE_FRONTEND=false` to disable hosting, or set `FRONTEND_DIST_DIR` to use a different build directory.
 
@@ -54,7 +69,9 @@ With [Docker Compose](https://docs.docker.com/compose/) installed, run:
 docker compose up --build -d
 ```
 
-The service is available at `http://127.0.0.1:5236`; use `docker compose logs -f` to inspect logs and `docker compose down` to stop it. SQLite data is stored directly in `data/data.db` beside the Compose file and survives container recreation. The optional frontend is served from `data/dist`, so build and copy it there before starting Compose. If `data/dist/index.html` is absent, the container exposes only the API.
+Docker builds the Vue frontend in a Node.js stage and copies the output to `/app/frontend/dist` in the Python image. No local Node.js installation is required. Rebuild the image after changing frontend code. Compose mounts `./data` at `/app/data` to persist SQLite data separately.
+
+Open `http://127.0.0.1:5236`. Use `docker compose logs -f` to inspect logs and `docker compose down` to stop the service.
 
 On a new deployment, create the initial administrator by calling the one-time bootstrap endpoint before exposing the service publicly:
 
@@ -83,7 +100,7 @@ Configuration is loaded from environment variables or a local `.env` file.
 | `ACCESS_TOKEN_TTL_MINUTES` | `30` | Bearer access-token lifetime in minutes |
 | `REFRESH_TOKEN_TTL_DAYS` | `30` | Refresh-token lifetime in days |
 | `SERVE_FRONTEND` | `true` | Serve a frontend build when the configured directory contains `index.html` |
-| `FRONTEND_DIST_DIR` | `data/dist` | Directory containing the frontend build |
+| `FRONTEND_DIST_DIR` | `frontend/dist` | Directory containing the frontend build |
 
 Set `ALLOW_REGISTRATION=false` to prevent new registrations while keeping existing users available.
 
