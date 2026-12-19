@@ -40,9 +40,24 @@ uv run python -m app
 - TODO 接口：`/api/v1/todos`
 - 分类接口：`/api/v1/categories`
 
-### 可选托管前端
+### 前端开发与托管
 
-当 `data/dist/index.html` 存在时，API 会自动托管已构建的前端。
+[Vue 3 前端](../frontend/README.md) 位于 `frontend/`。安装 Node.js 22.12+ 和 npm 后，在另一个终端从仓库根目录执行以下命令。
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+访问 `http://localhost:5173`。前端统一请求同源的 `/api/v1`。Vite 开发服务器将 `/api` 固定转发到 `http://127.0.0.1:5236`，本地联调时请使用 5236 端口启动 API。
+
+如需在本地由 FastAPI 托管前端，在仓库根目录执行以下构建命令。
+
+```powershell
+npm --prefix frontend run build
+```
+
+FastAPI 启动时会检查 `frontend/dist/index.html`，文件存在时自动托管前端。首次构建后请重启已运行的 API。若 `.env` 中设置了 `FRONTEND_DIST_DIR`，请将其改为 `frontend/dist` 或移除该配置以使用默认值。
 
 前端随后可通过 `http://127.0.0.1:5236/` 访问。客户端路由会回退至 `index.html`，但缺失的静态资源仍返回 `404`；API 路由和 Swagger UI 保持原有路径。设置 `SERVE_FRONTEND=false` 可禁用托管，或设置 `FRONTEND_DIST_DIR` 使用其他构建目录。
 
@@ -54,7 +69,9 @@ uv run python -m app
 docker compose up --build -d
 ```
 
-服务将运行于 `http://127.0.0.1:5236`。使用 `docker compose logs -f` 查看日志，使用 `docker compose down` 停止服务。SQLite 数据库直接保存在 Compose 文件同级的 `data/data.db` 中，重建容器后仍会保留。可选前端从 `data/dist` 提供；请在启动 Compose 前先构建并复制前端文件。若不存在 `data/dist/index.html`，容器只提供 API。
+Docker 在 Node.js 构建阶段编译 Vue 前端，并将产物复制到 Python 镜像的 `/app/frontend/dist`。宿主机无需安装 Node.js。修改前端代码后请重新构建镜像。Compose 将 `./data` 挂载到 `/app/data`，单独持久化 SQLite 数据。
+
+访问 `http://127.0.0.1:5236`。使用 `docker compose logs -f` 查看日志，使用 `docker compose down` 停止服务。
 
 新部署首次启动后，应在服务对公网开放前调用一次性初始化接口来创建管理员：
 
@@ -83,7 +100,7 @@ Content-Type: application/json
 | `ACCESS_TOKEN_TTL_MINUTES` | `30` | Bearer 访问令牌的有效期（分钟） |
 | `REFRESH_TOKEN_TTL_DAYS` | `30` | 刷新令牌的有效期（天） |
 | `SERVE_FRONTEND` | `true` | 当配置目录包含 `index.html` 时是否托管前端构建产物 |
-| `FRONTEND_DIST_DIR` | `data/dist` | 前端构建产物所在目录 |
+| `FRONTEND_DIST_DIR` | `frontend/dist` | 前端构建产物所在目录 |
 
 设置 `ALLOW_REGISTRATION=false` 可禁止新的注册，但不会影响已有用户。
 

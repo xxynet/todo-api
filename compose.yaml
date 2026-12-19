@@ -9,7 +9,7 @@ services:
       PORT: 5236
       DATABASE_URL: sqlite:////app/data/data.db
       SERVE_FRONTEND: "true"
-      FRONTEND_DIST_DIR: /app/data/dist
+      FRONTEND_DIST_DIR: /app/frontend/dist
     volumes:
       - ./data:/app/data
     restart: unless-stopped

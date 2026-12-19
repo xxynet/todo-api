@@ -1,5 +1,12 @@
 FROM ghcr.io/astral-sh/uv:0.10.10 AS uv
 
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.13-slim
 
 COPY --from=uv /uv /uvx /bin/
@@ -14,6 +21,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
 COPY app ./app
+COPY --from=frontend /app/frontend/dist ./frontend/dist
 
 EXPOSE 5236
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

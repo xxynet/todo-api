@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     refresh_token_ttl_days: int = Field(default=30, ge=1, le=365)
     cors_origins: str = "*"
     serve_frontend: bool = True
-    frontend_dist_dir: Path = Path("data/dist")
+    frontend_dist_dir: Path = Path("frontend/dist")
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
