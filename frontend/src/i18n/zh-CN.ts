@@ -108,6 +108,18 @@ export const zhCN = {
   'todoCard.edit': '编辑',
   'todoCard.delete': '删除',
 
+  'subtasks.label': '子任务',
+  'subtasks.add': '添加子任务',
+  'subtasks.submit': '添加',
+  'subtasks.placeholder': '输入子任务标题，回车添加',
+  'subtasks.edit': '编辑子任务',
+  'subtasks.up': '上移子任务',
+  'subtasks.down': '下移子任务',
+  'subtasks.completeTitle': '完成待办和子任务',
+  'subtasks.completeMessage': '还有 {count} 个子任务未完成，是否一起标记为已完成？',
+  'subtasks.completeAll': '全部完成',
+  'subtasks.deleteMessage': '确定删除「{title}」及其全部 {count} 个子任务吗？此操作无法撤销。',
+
   // 待办表单
   'todoForm.createTitle': '新建待办',
   'todoForm.editTitle': '编辑待办',

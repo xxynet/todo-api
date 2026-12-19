@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import type { Category, Todo } from '../api/types'
+import type { Category, Todo, TodoItem, TodoUpdatePayload } from '../api/types'
+import { confirmCompletion } from '../composables/subtasks'
 import { ApiError, getErrorMessage } from '../api/client'
 import { createTodo, updateTodo } from '../api/todos'
 import { useSession } from '../stores/session'
@@ -18,7 +19,7 @@ import AppSelect, { type AppSelectOption } from './AppSelect.vue'
 
 const props = defineProps<{
   open: boolean
-  todo: Todo | null
+  todo: TodoItem | null
   categories: Category[]
 }>()
 
@@ -26,6 +27,7 @@ const emit = defineEmits<{ close: []; saved: [todo: Todo] }>()
 
 const session = useSession()
 const isEdit = computed(() => props.todo !== null)
+const isSubtask = computed(() => props.todo?.parent_id != null)
 
 const categoryOptions = computed<AppSelectOption<string>[]>(() => [
   { value: 'none', label: t('todoForm.uncategorized') },
@@ -101,7 +103,9 @@ async function submit(): Promise<void> {
   submitting.value = true
   formError.value = ''
   try {
-    const saved = isEdit.value ? await patchExisting() : await createNew()
+    const confirmation = props.todo && !props.todo.completed && form.completed && confirmCompletion(props.todo)
+    if (confirmation && !(await confirmation)) return
+    const saved = isEdit.value ? await patchExisting(!!confirmation) : await createNew()
     if (saved !== null) {
       toast.success(isEdit.value ? t('todoForm.updated') : t('todoForm.created'))
       emit('saved', saved)
@@ -131,9 +135,10 @@ async function createNew(): Promise<Todo> {
   })
 }
 
-async function patchExisting(): Promise<Todo | null> {
+async function patchExisting(completeSubtasks: boolean): Promise<Todo | null> {
   const original = props.todo!
-  const changes: Record<string, unknown> = {}
+  const changes: TodoUpdatePayload = {}
+  if (completeSubtasks) changes.complete_subtasks = true
 
   const title = form.title.trim()
   if (title !== original.title) changes.title = title
@@ -144,7 +149,7 @@ async function patchExisting(): Promise<Todo | null> {
   if (form.completed !== original.completed) changes.completed = form.completed
 
   const categoryId = form.categoryId === 'none' ? null : Number(form.categoryId)
-  if (categoryId !== original.category_id) changes.category_id = categoryId
+  if (!isSubtask.value && categoryId !== original.category_id) changes.category_id = categoryId
 
   if (!sameTags(form.tags, original.tags)) changes.tags = [...form.tags]
 
@@ -162,7 +167,7 @@ async function patchExisting(): Promise<Todo | null> {
 </script>
 
 <template>
-  <AppModal :open="open" :title="isEdit ? t('todoForm.editTitle') : t('todoForm.createTitle')" width="600px" @close="emit('close')">
+  <AppModal :open="open" :title="isSubtask ? t('subtasks.edit') : isEdit ? t('todoForm.editTitle') : t('todoForm.createTitle')" width="600px" @close="!submitting && emit('close')">
     <form class="form" novalidate @submit.prevent="submit">
       <div v-if="formError" class="form-banner banner-error">{{ formError }}</div>
 
@@ -190,7 +195,7 @@ async function patchExisting(): Promise<Todo | null> {
       </div>
 
       <div class="form-row">
-        <div class="field">
+        <div v-if="!isSubtask" class="field">
           <label>{{ t('todoForm.categoryLabel') }}</label>
           <AppSelect
             v-model="form.categoryId"

@@ -45,6 +45,92 @@ def test_health(client: TestClient) -> None:
     assert client.get("/api/v1/health").json() == {"status": "ok"}
 
 
+def test_subtask_lifecycle(client: TestClient) -> None:
+    url = "/api/v1/todos"
+    headers = admin_credentials(client)
+
+    def create(title, **fields):
+        response = client.post(url, headers=headers, json=dict(user_id="admin", title=title, **fields))
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    older = create("Other")
+    parent = create("Release", completed=True)
+    root = f"{url}/{parent['id']}"
+    a = create("Build", parent_id=parent["id"], tags=["test"], scheduled_start_at="2026-10-10T12:00:00Z")
+    b = create("Deploy", parent_id=parent["id"])
+    child = f"{url}/{a['id']}"
+    assert client.post(url, headers=headers, json=dict(user_id="admin", title="Nested", parent_id=a["id"])).status_code == 422
+    first, = client.get(url, headers=headers, params={"limit": 1}).json()
+    assert not first["completed"] and first["can_edit"]
+    assert [s["id"] for s in first["subtasks"]] == [a["id"], b["id"]]
+    assert first["subtasks"][0]["tags"] == ["test"]
+    assert client.get(url, headers=headers, params={"offset": 1}).json() == [older]
+    assert client.patch(child, headers=headers, json={"description": "Run tests"}).status_code == 200
+    for ids in [[a["id"]], [b["id"], b["id"]], [a["id"], older["id"]]]:
+        assert client.patch(root, headers=headers, json={"subtask_ids": ids}).status_code == 409
+    ids = [b["id"], a["id"]]
+    ordered = client.patch(root, headers=headers, json={"subtask_ids": ids}).json()
+    assert [s["id"] for s in ordered["subtasks"]] == ids
+    assert ordered["subtasks"][1]["description"] == "Run tests"
+    assert client.patch(root, headers=headers, json={"completed": True}).status_code == 409
+    done = client.patch(root, headers=headers, json={"completed": True, "complete_subtasks": True}).json()
+    assert done["completed"] and all(s["completed"] for s in done["subtasks"])
+    for completed in [False, True]:
+        assert client.patch(child, headers=headers, json={"completed": completed}).status_code == 200
+        assert not client.get(root, headers=headers).json()["completed"]
+    assert client.patch(root, headers=headers, json={"completed": True}).status_code == 200
+    assert client.delete(child, headers=headers).status_code == 204
+    assert len(client.get(root, headers=headers).json()["subtasks"]) == 1
+    assert client.delete(root, headers=headers).status_code == 204
+    assert client.get(f"{url}/{b['id']}", headers=headers).status_code == 404
+
+
+def test_subtasks_follow_parent_access(client: TestClient) -> None:
+    url = "/api/v1/todos"
+    admin = admin_credentials(client)
+    register_user(client)
+    other = credentials(client, "caleb")
+    category = create_category(client)["id"]
+    parent = client.post(url, headers=admin, json=dict(user_id="admin", title="Plan", category_id=category)).json()
+    root = f"{url}/{parent['id']}"
+    payload = dict(user_id="caleb", title="Step", parent_id=parent["id"])
+    assert client.post(url, headers=other, json=payload).status_code == 404
+    set_category_permission(client, category, "caleb", "view")
+    assert not client.get(url, headers=other).json()[0]["can_edit"]
+    assert client.post(url, headers=other, json=payload).status_code == 403
+    set_category_permission(client, category, "caleb", "edit")
+    sub = client.post(url, headers=other, json=payload).json()
+    assert sub["user_id"] == "admin" and sub["category_id"] == category
+    child = f"{url}/{sub['id']}"
+    assert client.patch(child, headers=other, json={"category_id": None}).status_code == 422
+    set_category_permission(client, category, "caleb", "view")
+    assert client.patch(child, headers=other, json={"completed": True}).status_code == 403
+    assert client.delete(child, headers=other).status_code == 403
+    assert client.get(root, headers=other).json()["subtasks"][0]["id"] == sub["id"]
+    assert client.patch(root, headers=admin, json={"category_id": None}).status_code == 200
+    assert client.get(child, headers=admin).json()["category_id"] is None
+    assert client.get(child, headers=other).status_code == 404
+    assert client.get(url, headers=other).json() == []
+
+
+def test_migrate_existing_todos(tmp_path) -> None:
+    from app.database import build_engine, initialize_database
+
+    engine = build_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT)")
+        conn.exec_driver_sql("INSERT INTO todos VALUES (1, 'existing')")
+    initialize_database(engine)
+    initialize_database(engine)
+    with engine.begin() as conn:
+        assert conn.exec_driver_sql("SELECT title, parent_id, sort_order FROM todos").one() == ("existing", None, 0)
+        conn.exec_driver_sql("INSERT INTO todos (id, parent_id) VALUES (2, 1)")
+        conn.exec_driver_sql("DELETE FROM todos WHERE id = 1")
+        assert conn.exec_driver_sql("SELECT COUNT(*) FROM todos").scalar() == 0
+    engine.dispose()
+
+
 def test_user_registration_and_roles(client: TestClient) -> None:
     admin_response = client.get("/api/v1/users/me", headers=admin_credentials(client))
     assert admin_response.status_code == 200

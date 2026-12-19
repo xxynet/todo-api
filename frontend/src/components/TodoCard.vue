@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { Todo } from '../api/types'
+import { computed, ref } from 'vue'
+import type { Todo, TodoItem } from '../api/types'
+import SubtaskList from './SubtaskList.vue'
 import { useSession } from '../stores/session'
 import { formatDateTime, formatSchedule, parseApiDate } from '../utils/datetime'
 import { t } from '../i18n'
-import { Check, EditPen, Delete, AlarmClock, Folder, User } from '@element-plus/icons-vue'
+import { Check, EditPen, Delete, AlarmClock, Folder, User, Plus } from '@element-plus/icons-vue'
 
 const props = defineProps<{
   todo: Todo
+  query: string
+  addSubtask: (parentId: number, title: string) => Promise<boolean>
   busy?: boolean
 }>()
 
-const emit = defineEmits<{ toggle: []; edit: []; remove: [] }>()
+const emit = defineEmits<{ toggle: [item: TodoItem]; edit: [item: TodoItem]; remove: [item: TodoItem]; reorder: [ids: number[]] }>()
+const list = ref<InstanceType<typeof SubtaskList>>()
 
 const session = useSession()
 
@@ -33,9 +37,9 @@ const checkLabel = computed(() =>
       type="button"
       class="todo-check"
       :class="{ checked: todo.completed }"
-      :disabled="busy"
+      :disabled="busy || !todo.can_edit"
       :aria-label="checkLabel"
-      @click="emit('toggle')"
+      @click="emit('toggle', todo)"
     >
       <Check v-if="todo.completed" class="icon" />
     </button>
@@ -66,8 +70,11 @@ const checkLabel = computed(() =>
       </div>
     </div>
 
-    <div class="todo-actions">
-      <button type="button" class="icon-btn" :title="t('todoCard.edit')" :disabled="busy" @click="emit('edit')">
+    <div v-if="todo.can_edit" class="todo-actions">
+      <button type="button" class="icon-btn" :title="t('subtasks.add')" :disabled="busy" @click="list?.startAdding()">
+        <Plus class="icon" />
+      </button>
+      <button type="button" class="icon-btn" :title="t('todoCard.edit')" :disabled="busy" @click="emit('edit', todo)">
         <EditPen class="icon" />
       </button>
       <button
@@ -75,10 +82,15 @@ const checkLabel = computed(() =>
         class="icon-btn icon-btn-danger"
         :title="t('todoCard.delete')"
         :disabled="busy"
-        @click="emit('remove')"
+        @click="emit('remove', todo)"
       >
         <Delete class="icon" />
       </button>
     </div>
+    <SubtaskList
+      ref="list" :todo="todo" :busy="busy" :query="query" :add-subtask="addSubtask"
+      @toggle="emit('toggle', $event)" @edit="emit('edit', $event)"
+      @remove="emit('remove', $event)" @reorder="emit('reorder', $event)"
+    />
   </li>
 </template>

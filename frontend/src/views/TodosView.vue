@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import type { Category, Todo } from '../api/types'
+import type { Category, Todo, TodoItem } from '../api/types'
+import { confirmCompletion, matchesTask, mergeSavedTodo } from '../composables/subtasks'
 import { getErrorMessage } from '../api/client'
 import { listCategories } from '../api/categories'
-import { deleteTodo, listTodos, updateTodo } from '../api/todos'
+import { createTodo, deleteTodo, listTodos, updateTodo } from '../api/todos'
+import { useSession } from '../stores/session'
 import { toast } from '../composables/toast'
 import { confirmDialog } from '../composables/confirm'
 import { parseApiDate } from '../utils/datetime'
@@ -38,6 +40,7 @@ const sortOptions = computed<AppSelectOption<SortKey>[]>(() => [
 ])
 
 const route = useRoute()
+const session = useSession()
 
 const categories = ref<Category[]>([])
 const todos = ref<Todo[]>([])
@@ -51,21 +54,18 @@ const searchQuery = ref('')
 const page = ref(1)
 
 const formOpen = ref(false)
-const editingTodo = ref<Todo | null>(null)
+const editingTodo = ref<TodoItem | null>(null)
 const busyIds = reactive(new Set<number>())
+const query = computed(() => searchQuery.value.trim().toLocaleLowerCase())
 
 /** 依据分类、状态、关键词与排序得到当前应展示的待办 */
 const visibleTodos = computed(() => {
-  const query = searchQuery.value.trim().toLocaleLowerCase()
   const filtered = todos.value.filter((todo) => {
     if (categoryFilter.value !== 'all' && todo.category_id !== categoryFilter.value) return false
     if (statusFilter.value === 'active' && todo.completed) return false
     if (statusFilter.value === 'done' && !todo.completed) return false
-    if (!query) return true
-    return [todo.title, todo.description ?? '', ...todo.tags, todo.category?.name ?? '', todo.user_id]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(query)
+    return !query.value || matchesTask(todo, query.value)
+      || todo.subtasks.some((item) => matchesTask(item, query.value))
   })
   const time = (value: string | null) => (value ? (parseApiDate(value)?.getTime() ?? null) : null)
   return filtered.sort((a, b) => {
@@ -154,49 +154,71 @@ function openCreate(): void {
   formOpen.value = true
 }
 
-function openEdit(todo: Todo): void {
+function openEdit(todo: TodoItem): void {
   editingTodo.value = todo
   formOpen.value = true
 }
 
 function onSaved(saved: Todo): void {
-  const index = todos.value.findIndex((item) => item.id === saved.id)
-  if (index >= 0) {
-    todos.value.splice(index, 1, saved)
-  } else {
-    todos.value.unshift(saved)
-  }
+  mergeSavedTodo(todos.value, saved)
   formOpen.value = false
 }
 
-async function toggleCompleted(todo: Todo): Promise<void> {
-  if (busyIds.has(todo.id)) return
-  busyIds.add(todo.id)
+async function saveChange(rootId: number, request: () => Promise<Todo>): Promise<boolean> {
+  if (busyIds.has(rootId)) return false
+  busyIds.add(rootId)
   try {
-    const updated = await updateTodo(todo.id, { completed: !todo.completed })
-    const index = todos.value.findIndex((item) => item.id === updated.id)
-    if (index >= 0) todos.value.splice(index, 1, updated)
+    mergeSavedTodo(todos.value, await request())
+    return true
   } catch (error) {
     toast.error(getErrorMessage(error))
+    return false
   } finally {
-    busyIds.delete(todo.id)
+    busyIds.delete(rootId)
   }
 }
 
-async function removeTodo(todo: Todo): Promise<void> {
+async function toggleCompleted(todo: TodoItem): Promise<void> {
+  const confirmation = !todo.completed && confirmCompletion(todo)
+  if (confirmation && !(await confirmation)) return
+  await saveChange(todo.parent_id ?? todo.id, () => updateTodo(todo.id, {
+    completed: !todo.completed, complete_subtasks: !!confirmation,
+  }))
+}
+
+async function addSubtask(parentId: number, title: string): Promise<boolean> {
+  const user = session.user.value
+  if (!user) return false
+  return saveChange(parentId, () => createTodo({ user_id: user.id, parent_id: parentId, title }))
+}
+
+function reorder(parentId: number, ids: number[]): void {
+  void saveChange(parentId, () => updateTodo(parentId, { subtask_ids: ids }))
+}
+
+async function removeTodo(todo: TodoItem): Promise<void> {
+  const rootId = todo.parent_id ?? todo.id
+  if (busyIds.has(rootId)) return
+  const parent = todos.value.find((item) => item.id === rootId)
+  if (!parent) return
+  const count = todo.parent_id === null ? parent.subtasks.length : 0
   const confirmed = await confirmDialog({
     title: t('todos.deleteTitle'),
-    message: t('todos.deleteMessage', { title: todo.title }),
+    message: count ? t('subtasks.deleteMessage', { title: todo.title, count }) : t('todos.deleteMessage', { title: todo.title }),
     confirmText: t('common.delete'),
     danger: true,
   })
   if (!confirmed) return
+  busyIds.add(rootId)
   try {
     await deleteTodo(todo.id)
-    todos.value = todos.value.filter((item) => item.id !== todo.id)
+    if (todo.parent_id === null) todos.value = todos.value.filter((item) => item.id !== todo.id)
+    else parent.subtasks = parent.subtasks.filter((item) => item.id !== todo.id)
     toast.success(t('todos.deleted'))
   } catch (error) {
     toast.error(getErrorMessage(error))
+  } finally {
+    busyIds.delete(rootId)
   }
 }
 </script>
@@ -267,7 +289,7 @@ async function removeTodo(todo: Todo): Promise<void> {
           />
         </div>
         <AppSelect v-model="sortKey" class="sort-select" :options="sortOptions" :aria-label="t('todos.sortAria')" />
-        <button type="button" class="btn" :disabled="loading" @click="refreshAll">
+        <button type="button" class="btn" :disabled="loading || busyIds.size > 0" @click="refreshAll">
           <Refresh class="icon" />
           {{ t('todos.refresh') }}
         </button>
@@ -296,9 +318,12 @@ async function removeTodo(todo: Todo): Promise<void> {
           :key="todo.id"
           :todo="todo"
           :busy="busyIds.has(todo.id)"
-          @toggle="toggleCompleted(todo)"
-          @edit="openEdit(todo)"
-          @remove="removeTodo(todo)"
+          :query="query"
+          :add-subtask="addSubtask"
+          @toggle="toggleCompleted"
+          @edit="openEdit"
+          @remove="removeTodo"
+          @reorder="reorder(todo.id, $event)"
         />
       </ul>
 
