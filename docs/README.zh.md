@@ -49,7 +49,7 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-访问 `http://localhost:5173`。Vite 默认将 `/api` 请求代理到 `http://127.0.0.1:5236`。
+访问 `http://localhost:5173`。前端统一请求同源的 `/api/v1`。Vite 开发服务器将 `/api` 固定转发到 `http://127.0.0.1:5236`，本地联调时请使用 5236 端口启动 API。
 
 如需在本地由 FastAPI 托管前端，在仓库根目录执行以下构建命令。
 

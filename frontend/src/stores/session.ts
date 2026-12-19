@@ -1,6 +1,5 @@
 import { computed, reactive } from 'vue'
 import type { User } from '../api/types'
-import { useBackend } from './backend'
 
 const STORAGE_KEY = 'todo-frontend/session'
 
@@ -10,11 +9,10 @@ interface SessionData {
   refreshToken: string | null
   refreshExpiresAt: string | null
   user: User | null
-  backend: string
 }
 
 function emptySession(): SessionData {
-  return { token: null, expiresAt: null, refreshToken: null, refreshExpiresAt: null, user: null, backend: '' }
+  return { token: null, expiresAt: null, refreshToken: null, refreshExpiresAt: null, user: null }
 }
 
 function parseExpiresAt(value: string | null | undefined): number | null {
@@ -28,7 +26,9 @@ function readStoredSession(): SessionData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return emptySession()
-    const parsed = JSON.parse(raw) as Partial<SessionData>
+    const parsed = JSON.parse(raw) as Partial<SessionData> & { backend?: unknown }
+    // 旧版自定义后端签发的令牌不能用于当前站点。
+    if (parsed.backend) return emptySession()
     if (typeof parsed.token !== 'string' || !parsed.token || typeof parsed.user !== 'object' || parsed.user === null) {
       return emptySession()
     }
@@ -41,27 +41,19 @@ function readStoredSession(): SessionData {
       localStorage.removeItem(STORAGE_KEY)
       return emptySession()
     }
-    const backend = typeof parsed.backend === 'string' ? parsed.backend : ''
     return {
       token: parsed.token,
       expiresAt: parsed.expiresAt ?? null,
       refreshToken: typeof parsed.refreshToken === 'string' ? parsed.refreshToken : null,
       refreshExpiresAt: parsed.refreshExpiresAt ?? null,
       user: parsed.user,
-      backend,
     }
   } catch {
     return emptySession()
   }
 }
 
-function loadStoredSession(): SessionData {
-  const data = readStoredSession()
-  if (data.backend) useBackend().setUrl(data.backend)
-  return data
-}
-
-const state = reactive<SessionData>(loadStoredSession())
+const state = reactive<SessionData>(readStoredSession())
 
 // 其他标签页刷新/清除会话时同步到本页，避免用过期令牌互相踢下线
 if (typeof window !== 'undefined') {
@@ -84,7 +76,6 @@ function persist(): void {
           refreshToken: state.refreshToken,
           refreshExpiresAt: state.refreshExpiresAt,
           user: state.user,
-          backend: useBackend().url.value,
         }),
       )
     } else {

@@ -49,7 +49,7 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` to `http://127.0.0.1:5236` by default.
+Open `http://localhost:5173`. The frontend always uses the same-origin `/api/v1` path. The Vite development server forwards `/api` to `http://127.0.0.1:5236`. Run the local API on port 5236 during development.
 
 To serve the frontend locally through FastAPI, build it from the repository root:
 

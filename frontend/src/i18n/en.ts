@@ -27,21 +27,15 @@ export const en: typeof zhCN = {
   'role.admin': 'Admin',
   'role.user': 'User',
 
-  // Errors / backend URL
+  // Errors
   'errors.generic': 'Something went wrong. Please try again.',
-  'errors.network': 'Cannot reach the backend. Check the URL, make sure the service is running, and that CORS is enabled.',
+  'errors.network': 'Cannot reach the server. Check your connection and try again.',
   'errors.requestFailed': 'Request failed (HTTP {status})',
   'errors.detailSeparator': '; ',
   'errors.sessionExpired': 'Your session has expired. Please sign in again.',
-  'backend.invalid': 'Invalid backend URL. Enter a complete URL.',
-  'backend.protocol': 'The backend URL must start with http:// or https://',
 
   // Login page
-  'auth.subtitle': 'Connect to your TODO API to manage tasks, schedules and category collaboration',
-  'auth.backendUrl': 'Backend URL',
-  'auth.backendUrlHint': "Leave blank to use this site's backend.",
-  'auth.checkConnection': 'Test connection',
-  'auth.checking': 'Testing…',
+  'auth.subtitle': 'Manage tasks, plan your schedule and collaborate on shared lists',
   'auth.tab.login': 'Sign in',
   'auth.tab.register': 'Sign up',
   'auth.tab.bootstrap': 'Set up admin',
@@ -57,12 +51,8 @@ export const en: typeof zhCN = {
   'auth.bootstrapSubmit': 'Set up admin',
   'auth.bootstrapping': 'Setting up…',
   'auth.footer': "Access tokens are stored only in this browser's localStorage and are cleared on sign-out or when they expire.",
-  'auth.conn.ok': 'Connected to the backend',
-  'auth.conn.notProvisioned': 'Connected. No admin account has been set up yet.',
-  'auth.bootstrapNote.error': 'Cannot reach the backend. Confirm the backend URL first.',
   'auth.bootstrapNote.provisioned': 'This backend already has an admin account, so it cannot be created again. Use sign in or sign up.',
   'auth.bootstrapNote.ready': 'No admin detected. You can create it here, once.',
-  'auth.bootstrapNote.idle': 'Enter a valid backend URL to check whether admin setup is available.',
   'auth.login.needCredentials': 'Enter your user ID and password',
   'auth.validate.userIdRequired': 'User ID is required',
   'auth.validate.userIdPattern': 'Only letters, digits, underscore, dot and hyphen are allowed',

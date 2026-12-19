@@ -1,36 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, getErrorMessage } from '../api/client'
-import { getHealth, getSetupStatus, registerUser, bootstrapAdmin } from '../api/users'
+import { getErrorMessage } from '../api/client'
+import { getSetupStatus, registerUser, bootstrapAdmin } from '../api/users'
 import { useAuth } from '../stores/auth'
-import { useBackend, normalizeBackendUrl } from '../stores/backend'
 import { toast } from '../composables/toast'
 import { t } from '../i18n'
-import { Checked, Connection } from '@element-plus/icons-vue'
+import { Checked } from '@element-plus/icons-vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import LocaleSelect from '../components/LocaleSelect.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
-const backend = useBackend()
 
 type Mode = 'login' | 'register' | 'bootstrap'
 const mode = ref<Mode>('login')
 
-const backendInput = ref(backend.url.value)
-const connStatus = ref<'idle' | 'checking' | 'ok' | 'error'>('idle')
-const connErrorDetail = ref('')
 const adminProvisioned = ref<boolean | null>(null)
-
-/** 连接提示：常规状态随语言实时切换，自定义错误细节保留原文 */
-const connMessage = computed(() => {
-  if (connStatus.value === 'error') return connErrorDetail.value || t('errors.generic')
-  if (connStatus.value === 'ok') {
-    return adminProvisioned.value === false ? t('auth.conn.notProvisioned') : t('auth.conn.ok')
-  }
-  return ''
+const setupError = ref('')
+const checkingSetup = ref(false)
+const bootstrapDisabled = computed(() => adminProvisioned.value !== false)
+const bootstrapNote = computed(() => {
+  if (adminProvisioned.value === null) return t('common.loading')
+  return adminProvisioned.value ? t('auth.bootstrapNote.provisioned') : t('auth.bootstrapNote.ready')
 })
 
 const loginForm = reactive({ userId: '', password: '' })
@@ -52,7 +45,7 @@ onMounted(() => {
   if (typeof presetId === 'string' && presetId) {
     loginForm.userId = presetId
   }
-  void checkConnection({ silent: true })
+  void checkSetupStatus()
 })
 
 watch(mode, (value) => {
@@ -67,50 +60,19 @@ watch(mode, (value) => {
   if (value === 'bootstrap') void checkSetupStatus()
 })
 
-/** 确认后端地址：校验格式并检测连通性与初始化状态 */
-async function checkConnection(options: { silent?: boolean } = {}): Promise<boolean> {
-  if (!options.silent) {
-    connStatus.value = 'checking'
-    connErrorDetail.value = ''
-  }
-  try {
-    const normalized = normalizeBackendUrl(backendInput.value)
-    backend.setUrl(normalized)
-    await getHealth()
-    adminProvisioned.value = (await getSetupStatus()).admin_provisioned
-    connStatus.value = 'ok'
-    if (!adminProvisioned.value && !options.silent) mode.value = 'bootstrap'
-    return true
-  } catch (error) {
-    connStatus.value = 'error'
-    adminProvisioned.value = null
-    connErrorDetail.value =
-      error instanceof ApiError && error.status === 0 ? t('errors.network') : getErrorMessage(error)
-    return false
-  } finally {
-    if (mode.value === 'bootstrap' && connStatus.value === 'ok') await checkSetupStatus()
-  }
-}
-
 async function checkSetupStatus(): Promise<void> {
+  if (checkingSetup.value) return
+  checkingSetup.value = true
+  setupError.value = ''
+  adminProvisioned.value = null
   try {
-    normalizeBackendUrl(backendInput.value)
-    backend.setUrl(normalizeBackendUrl(backendInput.value))
     adminProvisioned.value = (await getSetupStatus()).admin_provisioned
-    connStatus.value = 'ok'
-    connErrorDetail.value = ''
-  } catch {
-    adminProvisioned.value = null
+  } catch (error) {
+    setupError.value = getErrorMessage(error)
+  } finally {
+    checkingSetup.value = false
   }
 }
-
-const bootstrapNote = () => {
-  if (connStatus.value === 'error') return t('auth.bootstrapNote.error')
-  if (adminProvisioned.value === true) return t('auth.bootstrapNote.provisioned')
-  if (adminProvisioned.value === false) return t('auth.bootstrapNote.ready')
-  return t('auth.bootstrapNote.idle')
-}
-const bootstrapDisabled = () => connStatus.value !== 'ok' || adminProvisioned.value === true
 
 async function login(): Promise<void> {
   if (loggingIn.value) return
@@ -121,7 +83,6 @@ async function login(): Promise<void> {
   }
   loggingIn.value = true
   try {
-    backend.setUrl(normalizeBackendUrl(backendInput.value))
     await auth.login(loginForm.userId, loginForm.password)
     const redirect = route.query.redirect
     await router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/todos')
@@ -166,7 +127,6 @@ async function register(): Promise<void> {
   if (Object.values(registerErrors).some(Boolean)) return
   registering.value = true
   try {
-    backend.setUrl(normalizeBackendUrl(backendInput.value))
     await registerUser({
       id: registerForm.userId.trim(),
       nickname: registerForm.nickname.trim(),
@@ -184,13 +144,12 @@ async function register(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  if (bootstrapping.value || bootstrapDisabled()) return
+  if (bootstrapping.value || bootstrapDisabled.value) return
   bootstrapError.value = ''
   Object.assign(bootstrapErrors, validateAccount(bootstrapForm))
   if (Object.values(bootstrapErrors).some(Boolean)) return
   bootstrapping.value = true
   try {
-    backend.setUrl(normalizeBackendUrl(backendInput.value))
     await bootstrapAdmin({
       id: bootstrapForm.userId.trim(),
       nickname: bootstrapForm.nickname.trim(),
@@ -221,29 +180,6 @@ async function bootstrap(): Promise<void> {
         <span class="brand-logo"><Checked class="icon icon-lg" /></span>
         <h1>{{ t('app.title') }}</h1>
         <p class="muted">{{ t('auth.subtitle') }}</p>
-      </div>
-
-      <div class="field backend-field">
-        <label for="backend-url">{{ t('auth.backendUrl') }}</label>
-        <div class="backend-row">
-          <input
-            id="backend-url"
-            v-model="backendInput"
-            type="url"
-            placeholder="http://127.0.0.1:8000"
-            autocomplete="url"
-            spellcheck="false"
-          />
-          <button type="button" class="btn" :disabled="connStatus === 'checking'" @click="checkConnection()">
-            <Connection class="icon" />
-            {{ connStatus === 'checking' ? t('auth.checking') : t('auth.checkConnection') }}
-          </button>
-        </div>
-        <p class="field-hint">{{ t('auth.backendUrlHint') }}</p>
-        <p v-if="connStatus !== 'idle'" class="field-hint conn-hint" :class="{ 'conn-error': connStatus === 'error' }">
-          <span class="status-dot" :class="connStatus"></span>
-          {{ connMessage }}
-        </p>
       </div>
 
       <div class="segmented auth-tabs">
@@ -351,7 +287,8 @@ async function bootstrap(): Promise<void> {
       </form>
 
       <form v-else class="form" novalidate @submit.prevent="bootstrap">
-        <p class="form-note">{{ bootstrapNote() }}</p>
+        <div v-if="setupError" class="form-banner banner-error">{{ setupError }}</div>
+        <p v-else class="form-note">{{ bootstrapNote }}</p>
         <div v-if="bootstrapError" class="form-banner banner-error">{{ bootstrapError }}</div>
         <div class="field">
           <label for="bootstrap-id">{{ t('auth.adminId') }} <span class="required">*</span></label>
@@ -362,7 +299,7 @@ async function bootstrap(): Promise<void> {
             maxlength="50"
             autocomplete="username"
             :placeholder="t('placeholder.userIdPattern')"
-            :disabled="bootstrapDisabled()"
+            :disabled="bootstrapDisabled"
             :class="{ invalid: bootstrapErrors.userId }"
           />
           <p v-if="bootstrapErrors.userId" class="field-error">{{ bootstrapErrors.userId }}</p>
@@ -376,7 +313,7 @@ async function bootstrap(): Promise<void> {
             maxlength="100"
             autocomplete="nickname"
             :placeholder="t('placeholder.nickname')"
-            :disabled="bootstrapDisabled()"
+            :disabled="bootstrapDisabled"
             :class="{ invalid: bootstrapErrors.nickname }"
           />
           <p v-if="bootstrapErrors.nickname" class="field-error">{{ bootstrapErrors.nickname }}</p>
@@ -390,7 +327,7 @@ async function bootstrap(): Promise<void> {
             maxlength="128"
             autocomplete="new-password"
             :placeholder="t('placeholder.passwordMin')"
-            :disabled="bootstrapDisabled()"
+            :disabled="bootstrapDisabled"
             :class="{ invalid: bootstrapErrors.password }"
           />
           <p v-if="bootstrapErrors.password" class="field-error">{{ bootstrapErrors.password }}</p>
@@ -404,12 +341,12 @@ async function bootstrap(): Promise<void> {
             maxlength="128"
             autocomplete="new-password"
             :placeholder="t('placeholder.confirmPassword')"
-            :disabled="bootstrapDisabled()"
+            :disabled="bootstrapDisabled"
             :class="{ invalid: bootstrapErrors.confirmPassword }"
           />
           <p v-if="bootstrapErrors.confirmPassword" class="field-error">{{ bootstrapErrors.confirmPassword }}</p>
         </div>
-        <button type="submit" class="btn btn-primary btn-block" :disabled="bootstrapping || bootstrapDisabled()">
+        <button type="submit" class="btn btn-primary btn-block" :disabled="bootstrapping || bootstrapDisabled">
           {{ bootstrapping ? t('auth.bootstrapping') : t('auth.bootstrapSubmit') }}
         </button>
       </form>

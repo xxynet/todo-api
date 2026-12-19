@@ -25,21 +25,15 @@ export const zhCN = {
   'role.admin': '管理员',
   'role.user': '普通用户',
 
-  // 通用错误 / 后端地址
+  // 通用错误
   'errors.generic': '操作失败，请稍后重试',
-  'errors.network': '无法连接后端。请检查地址、服务是否启动，以及后端是否已启用 CORS。',
+  'errors.network': '无法连接服务器，请检查网络连接后重试。',
   'errors.requestFailed': '请求失败（HTTP {status}）',
   'errors.detailSeparator': '；',
   'errors.sessionExpired': '登录状态已失效，请重新登录',
-  'backend.invalid': '后端地址格式不正确，请输入完整 URL',
-  'backend.protocol': '后端地址必须以 http:// 或 https:// 开头',
 
   // 登录页
-  'auth.subtitle': '连接你的 TODO API，管理任务、日程与分类协作',
-  'auth.backendUrl': '后端地址',
-  'auth.backendUrlHint': '留空时使用当前站点的后端',
-  'auth.checkConnection': '检测连接',
-  'auth.checking': '检测中…',
+  'auth.subtitle': '管理待办和日程，与他人协作完成任务',
   'auth.tab.login': '登录',
   'auth.tab.register': '注册',
   'auth.tab.bootstrap': '初始化管理员',
@@ -55,12 +49,8 @@ export const zhCN = {
   'auth.bootstrapSubmit': '初始化管理员',
   'auth.bootstrapping': '正在初始化…',
   'auth.footer': '访问令牌仅保存在此浏览器的 localStorage，退出登录或令牌到期后自动清除。',
-  'auth.conn.ok': '后端连接成功',
-  'auth.conn.notProvisioned': '后端连接成功：尚未初始化管理员',
-  'auth.bootstrapNote.error': '无法连接后端，请先确认后端地址。',
   'auth.bootstrapNote.provisioned': '此后端已经初始化管理员，不能再次创建。请使用登录或注册。',
   'auth.bootstrapNote.ready': '未检测到管理员，可在此一次性创建。',
-  'auth.bootstrapNote.idle': '填写有效后端地址后，可检查是否允许初始化管理员。',
   'auth.login.needCredentials': '请输入用户 ID 和密码',
   'auth.validate.userIdRequired': '请输入用户 ID',
   'auth.validate.userIdPattern': '仅支持字母、数字、下划线、点和中划线',

@@ -6,10 +6,6 @@ export function getSetupStatus(): Promise<SetupStatus> {
   return apiRequest<SetupStatus>('/setup/status', { anonymous: true })
 }
 
-export function getHealth(): Promise<{ status: string }> {
-  return apiRequest<{ status: string }>('/health', { anonymous: true })
-}
-
 export function bootstrapAdmin(payload: { id: string; nickname: string; password: string }): Promise<User> {
   return apiRequest<User>('/users/bootstrap-admin', {
     method: 'POST',

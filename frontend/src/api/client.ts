@@ -1,5 +1,4 @@
 import { useSession } from '../stores/session'
-import { useBackend } from '../stores/backend'
 import { t } from '../i18n'
 import type { LoginResponse } from './types'
 
@@ -32,8 +31,7 @@ interface RequestOptions {
 }
 
 function buildUrl(path: string, query?: QueryParams): string {
-  const apiBase = useBackend().apiBase.value
-  let url = `${apiBase}${path}`
+  let url = `/api/v1${path}`
   if (query) {
     const search = new URLSearchParams()
     for (const [key, value] of Object.entries(query)) {
