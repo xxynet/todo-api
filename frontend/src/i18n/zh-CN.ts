@@ -31,6 +31,7 @@ export const zhCN = {
   'errors.requestFailed': '请求失败（HTTP {status}）',
   'errors.detailSeparator': '；',
   'errors.sessionExpired': '登录状态已失效，请重新登录',
+  'errors.sessionChanged': '登录状态已变更，已取消之前的请求。',
 
   // 登录页
   'auth.subtitle': '管理待办和日程，与他人协作完成任务',

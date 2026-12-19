@@ -33,6 +33,7 @@ export const en: typeof zhCN = {
   'errors.requestFailed': 'Request failed (HTTP {status})',
   'errors.detailSeparator': '; ',
   'errors.sessionExpired': 'Your session has expired. Please sign in again.',
+  'errors.sessionChanged': 'Your session changed, so the previous request was canceled.',
 
   // Login page
   'auth.subtitle': 'Manage tasks, plan your schedule and collaborate on shared lists',

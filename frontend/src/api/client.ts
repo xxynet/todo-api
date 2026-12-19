@@ -1,3 +1,4 @@
+import { watch } from 'vue'
 import { useSession } from '../stores/session'
 import { t } from '../i18n'
 import type { LoginResponse } from './types'
@@ -67,8 +68,22 @@ function extractDetail(payload: unknown, response: Response): string {
   return t('errors.requestFailed', { status: response.status })
 }
 
-async function executeRequest<T>(path: string, options: RequestOptions): Promise<T> {
-  const session = useSession()
+const session = useSession()
+let accountRequests = new AbortController()
+let refreshInFlight: Promise<boolean> | null = null
+
+// 切换账户或登出时，旧请求及其重试不能再使用新会话。
+watch(
+  () => session.user.value?.id,
+  () => {
+    accountRequests.abort(new DOMException(t('errors.sessionChanged'), 'AbortError'))
+    accountRequests = new AbortController()
+    refreshInFlight = null
+  },
+  { flush: 'sync' },
+)
+
+async function executeRequest<T>(path: string, options: RequestOptions, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {}
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
   const token = session.token.value
@@ -77,18 +92,22 @@ async function executeRequest<T>(path: string, options: RequestOptions): Promise
   let response: Response
   try {
     response = await fetch(buildUrl(path, options.query), {
+      signal,
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     })
   } catch {
+    signal?.throwIfAborted()
     throw new ApiError(0, t('errors.network'))
   }
 
+  signal?.throwIfAborted()
   if (response.status === 204) return undefined as T
 
   let payload: unknown = null
   const text = await response.text()
+  signal?.throwIfAborted()
   if (text) {
     try {
       payload = JSON.parse(text)
@@ -101,28 +120,26 @@ async function executeRequest<T>(path: string, options: RequestOptions): Promise
   return (payload ?? undefined) as T
 }
 
-/** 并发的多个 401 共享同一次刷新，避免刷新令牌被重复消费 */
-let refreshInFlight: Promise<boolean> | null = null
-
-function refreshSession(): Promise<boolean> {
+/** 同一账户并发的多个 401 共享同一次刷新，避免刷新令牌被重复消费 */
+function refreshSession(signal: AbortSignal): Promise<boolean> {
   refreshInFlight ??= (async () => {
-    const session = useSession()
     const refreshToken = session.refreshToken.value
     if (!refreshToken) return false
     try {
-      const result = await executeRequest<LoginResponse>('/auth/refresh', {
-        method: 'POST',
-        body: { refresh_token: refreshToken },
-        anonymous: true,
-      })
+      const result = await executeRequest<LoginResponse>(
+        '/auth/refresh',
+        { method: 'POST', body: { refresh_token: refreshToken }, anonymous: true },
+        signal,
+      )
       session.setTokens(result.access_token, result.expires_at, result.refresh_token, result.refresh_expires_at)
       return true
-    } catch {
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error
       // 刷新令牌可能已被其他标签页轮换：若存储中已有新令牌则采纳，避免误登出
       return session.adoptStoredTokensIfChanged()
     }
   })().finally(() => {
-    refreshInFlight = null
+    if (!signal.aborted) refreshInFlight = null
   })
   return refreshInFlight
 }
@@ -130,19 +147,22 @@ function refreshSession(): Promise<boolean> {
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (options.anonymous) return executeRequest<T>(path, options)
 
+  const { signal } = accountRequests
   try {
-    return await executeRequest<T>(path, options)
+    return await executeRequest<T>(path, options, signal)
   } catch (error) {
     if ((error as ApiError).status !== 401) throw error
 
-    if (!(await refreshSession())) {
-      useSession().handleUnauthorized()
+    const refreshed = await refreshSession(signal)
+    signal.throwIfAborted()
+    if (!refreshed) {
+      session.handleUnauthorized()
       throw error
     }
     try {
-      return await executeRequest<T>(path, options)
+      return await executeRequest<T>(path, options, signal)
     } catch (retryError) {
-      if ((retryError as ApiError).status === 401) useSession().handleUnauthorized()
+      if ((retryError as ApiError).status === 401) session.handleUnauthorized()
       throw retryError
     }
   }

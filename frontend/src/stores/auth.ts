@@ -17,12 +17,13 @@ export function useAuth() {
   }
 
   async function logout(): Promise<void> {
+    const userId = session.user.value?.id
     try {
       await logoutRequest()
     } catch {
       // 令牌已失效等情况忽略，本地会话照常清除
     }
-    session.clear()
+    if (session.user.value?.id === userId) session.clear()
   }
 
   /** 校验本地保存的令牌是否仍然有效（应用启动时调用一次） */
@@ -32,7 +33,7 @@ export function useAuth() {
       session.setUser(await getMe())
     } catch (error) {
       const status = (error as { status?: number }).status
-      if (status === 401 || status === 403) session.clear()
+      if (status === 401) session.clear()
       // 网络异常则保留会话，由页面提示连接问题
     }
   }

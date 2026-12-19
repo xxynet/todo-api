@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ArrowDown, SwitchButton, User } from '@element-plus/icons-vue'
 import { useSession } from '../stores/session'
 import { useAuth } from '../stores/auth'
 import { toast } from '../composables/toast'
-import { getErrorMessage } from '../api/client'
 import { t } from '../i18n'
 
-const router = useRouter()
 const session = useSession()
 
 const open = ref(false)
@@ -100,14 +97,8 @@ onBeforeUnmount(uninstallOutsideHandler)
 
 async function logout(): Promise<void> {
   closePanel(false)
-  try {
-    await useAuth().logout()
-    toast.success(t('common.loggedOut'))
-  } catch (error) {
-    toast.error(getErrorMessage(error))
-    session.clear()
-  }
-  await router.replace('/login')
+  await useAuth().logout()
+  if (!session.isAuthenticated.value) toast.success(t('common.loggedOut'))
 }
 </script>
 

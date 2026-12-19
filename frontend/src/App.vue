@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, watch, watchEffect } from 'vue'
 import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Checked, Folder, List, User } from '@element-plus/icons-vue'
 import { useSession } from './stores/session'
+import { settleConfirm } from './composables/confirm'
 import { toast } from './composables/toast'
 import { t, useI18n } from './i18n'
 import ToastHost from './components/ToastHost.vue'
@@ -17,18 +18,23 @@ const router = useRouter()
 const session = useSession()
 const { locale } = useI18n()
 
-// 后端返回 401 时统一清除本地会话并回到登录页
+const userId = computed(() => session.user.value?.id)
+
+// 本页或其他标签页切换账户时，取消仍在等待确认的旧账户操作。
+watch(userId, () => {
+  settleConfirm(false)
+})
+
+const needsLogin = computed(() => route.meta.requiresAuth && !session.isAuthenticated.value)
+watch(needsLogin, (required) => {
+  if (required) void router.replace({ path: '/login', query: { redirect: route.fullPath } })
+})
+
 session.onUnauthorized(() => {
   const wasAuthenticated = session.isAuthenticated.value
   session.clear()
   if (wasAuthenticated) {
     toast.warning(t('errors.sessionExpired'))
-  }
-  if (route.path !== '/login') {
-    void router.push({
-      path: '/login',
-      query: route.fullPath !== '/' ? { redirect: route.fullPath } : undefined,
-    })
   }
 })
 
@@ -79,7 +85,7 @@ const navItems = computed<{ path: string; label: string; icon: Component }[]>(()
     </header>
 
     <main class="app-main" :class="{ 'app-main-full': !showChrome }">
-      <RouterView />
+      <RouterView v-if="!needsLogin" :key="route.meta.requiresAuth ? userId : undefined" />
     </main>
 
     <nav v-if="showChrome" class="mobile-nav">
