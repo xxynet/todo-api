@@ -658,26 +658,6 @@ a {
   color: var(--danger);
 }
 
-.field-checkbox {
-  justify-content: flex-end;
-  padding-bottom: 6px;
-}
-
-.checkbox-label {
-  display: flex !important;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-weight: 500 !important;
-  color: var(--text) !important;
-}
-
-.checkbox-label input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--primary);
-}
-
 .form-banner {
   padding: 10px 14px;
   border-radius: var(--radius-sm);
