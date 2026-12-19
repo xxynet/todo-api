@@ -143,6 +143,7 @@ class CategoryPermissionRead(BaseModel):
 
 
 class TodoCreate(BaseModel):
+    parent_id: int | None = Field(default=None, gt=0)
     user_id: str = Field(min_length=1, max_length=50)
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
@@ -169,6 +170,8 @@ class TodoCreate(BaseModel):
 
 
 class TodoUpdate(BaseModel):
+    complete_subtasks: bool = False
+    subtask_ids: list[int] | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     completed: bool | None = None
@@ -185,10 +188,12 @@ class TodoUpdate(BaseModel):
         return normalize_tag_names(tag_names)
 
 
-class TodoRead(BaseModel):
+class TodoItemRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    parent_id: int | None
+    sort_order: int
     user_id: str
     title: str
     description: str | None
@@ -200,3 +205,8 @@ class TodoRead(BaseModel):
     scheduled_end_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class TodoRead(TodoItemRead):
+    can_edit: bool
+    subtasks: list[TodoItemRead]

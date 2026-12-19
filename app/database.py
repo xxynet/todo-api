@@ -49,6 +49,15 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def _migrate_legacy_schema(database_engine: Engine) -> None:
     """create_all 只建缺失的表，不会修改已存在的表；旧库需要补列"""
     inspector = inspect(database_engine)
+    todo_columns = {column["name"] for column in inspector.get_columns("todos")}
+    if not {"parent_id", "sort_order"} <= todo_columns:
+        with database_engine.begin() as connection:
+            if "parent_id" not in todo_columns:
+                connection.execute(text("ALTER TABLE todos ADD COLUMN parent_id INTEGER REFERENCES todos(id) ON DELETE CASCADE"))
+            if "sort_order" not in todo_columns:
+                connection.execute(text("ALTER TABLE todos ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_todos_parent_id ON todos (parent_id)"))
+
     if "access_tokens" not in inspector.get_table_names():
         return
     columns = {column["name"] for column in inspector.get_columns("access_tokens")}

@@ -110,6 +110,18 @@ export const en: typeof zhCN = {
   'todoCard.edit': 'Edit',
   'todoCard.delete': 'Delete',
 
+  'subtasks.label': 'Subtasks',
+  'subtasks.add': 'Add subtask',
+  'subtasks.submit': 'Add',
+  'subtasks.placeholder': 'Enter a subtask and press Enter',
+  'subtasks.edit': 'Edit subtask',
+  'subtasks.up': 'Move subtask up',
+  'subtasks.down': 'Move subtask down',
+  'subtasks.completeTitle': 'Complete todo and subtasks',
+  'subtasks.completeMessage': 'Unfinished subtasks ({count}) will also be marked as completed. Continue?',
+  'subtasks.completeAll': 'Complete all',
+  'subtasks.deleteMessage': 'Delete "{title}" and all its subtasks ({count})? This action cannot be undone.',
+
   // Todo form
   'todoForm.createTitle': 'New todo',
   'todoForm.editTitle': 'Edit todo',

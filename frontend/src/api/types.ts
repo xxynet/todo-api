@@ -49,8 +49,10 @@ export interface CategoryPermission {
   created_at: string
 }
 
-export interface Todo {
+export interface TodoItem {
   id: number
+  parent_id: number | null
+  sort_order: number
   user_id: string
   title: string
   description: string | null
@@ -64,7 +66,13 @@ export interface Todo {
   updated_at: string
 }
 
+export interface Todo extends TodoItem {
+  can_edit: boolean
+  subtasks: TodoItem[]
+}
+
 export interface TodoCreatePayload {
+  parent_id?: number
   user_id: string
   title: string
   description?: string | null
@@ -76,6 +84,8 @@ export interface TodoCreatePayload {
 }
 
 export interface TodoUpdatePayload {
+  complete_subtasks?: boolean
+  subtask_ids?: number[]
   title?: string
   description?: string | null
   completed?: boolean

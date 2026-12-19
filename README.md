@@ -171,6 +171,25 @@ The TODO owner can always work with their own TODO. A TODO without a category is
 | `PATCH` | `/api/v1/todos/{id}` | Owner or category `edit` permission |
 | `DELETE` | `/api/v1/todos/{id}` | Owner or category `edit` permission |
 
+### Subtasks
+
+`POST /api/v1/todos` accepts an optional `parent_id`. Supply the signed-in user's ID even when
+adding a subtask to a shared TODO. The server checks edit access and assigns the parent's
+owner and category. Subtasks can have their own description, tags, schedule and completion
+state. Only one level is supported.
+
+- Lists filter and paginate top-level TODOs. Each result includes `can_edit` and its ordered
+  `subtasks`. Use a child's ID with the usual read, update and delete endpoints.
+- To reorder, PATCH the parent with `{"subtask_ids":[7,5,8]}` using all current child IDs
+  exactly once. A stale or invalid list returns 409.
+- Completing the parent with unfinished children requires
+  `{"completed":true,"complete_subtasks":true}`. Otherwise the API returns 409. Finishing
+  the last child leaves the parent open. Adding or reopening an unfinished child reopens the parent.
+- Moving the parent moves all children. Deleting the parent deletes all children.
+  Existing SQLite TODOs become top-level items automatically on startup.
+
+### Create a TODO
+
 A new TODO must include the authenticated user's ID:
 
 ```json

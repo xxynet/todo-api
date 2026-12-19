@@ -1118,7 +1118,8 @@ a {
 }
 
 .todo-card {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: flex-start;
   gap: 12px;
   padding: 14px 16px;
@@ -1165,7 +1166,7 @@ a {
 }
 
 .todo-check:disabled {
-  cursor: wait;
+  cursor: default;
   opacity: 0.6;
 }
 
@@ -1496,6 +1497,10 @@ a {
 }
 
 /* 确认对话框 */
+.confirm-overlay {
+  z-index: 150;
+}
+
 .confirm-card {
   max-width: 400px;
   padding: 22px 24px 20px;
