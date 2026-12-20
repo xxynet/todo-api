@@ -2,6 +2,12 @@ import type { Todo, TodoItem } from '../api/types'
 import { confirmDialog } from './confirm'
 import { t } from '../i18n'
 
+export function sourceId(item: TodoItem) {
+  const by = item.created_by
+  if (!by) return 'unknown'
+  return by.type + '/' + by.id
+}
+
 export function matchesTask(item: TodoItem, query: string): boolean {
   const fields = [item.title, item.description ?? '', ...item.tags]
   if (item.parent_id === null) fields.push(item.category?.name ?? '', item.user_id)

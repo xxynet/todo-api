@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, Table, Text, func
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, Table, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship
 
 from app.database import Base
@@ -117,6 +117,9 @@ class Todo(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("todos.id", ondelete="CASCADE"), index=True)
     sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    created_by: Mapped[dict | None] = mapped_column(JSON)
+    updated_by: Mapped[dict | None] = mapped_column(JSON)
+    history_id: Mapped[str | None] = mapped_column(String(32))
     can_edit: Mapped[bool] = query_expression()
     subtasks: Mapped[list["Todo"]] = relationship(
         order_by=lambda: (Todo.sort_order, Todo.id), passive_deletes="all"
@@ -142,3 +145,40 @@ class Todo(Base):
     @property
     def tag_names(self) -> list[str]:
         return sorted(tag.name for tag in self.tags)
+
+
+class AccessKey(Base):
+    __tablename__ = "access_keys"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user: Mapped[User] = relationship()
+    name: Mapped[str] = mapped_column(String(60))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(20))
+    permissions: Mapped[list[str]] = mapped_column(JSON)
+    category_ids: Mapped[list[int] | None] = mapped_column(JSON)
+    allow_uncategorized: Mapped[bool]
+    allow_shared: Mapped[bool]
+    write_scope: Mapped[str] = mapped_column(String(20))
+    enabled: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[int | None] = mapped_column(BigInteger)
+    last_used_at: Mapped[int | None] = mapped_column(BigInteger)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class TodoEvent(Base):
+    __tablename__ = "todo_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    history_id: Mapped[str] = mapped_column(String(32), index=True)
+    todo_id: Mapped[int]
+    title: Mapped[str] = mapped_column(String(200))
+    owner_id: Mapped[str] = mapped_column(String(50), index=True)
+    actor_id: Mapped[str] = mapped_column(String(50), index=True)
+    actor: Mapped[dict] = mapped_column(JSON)
+    action: Mapped[str] = mapped_column(String(20))
+    changes: Mapped[dict] = mapped_column(JSON)
+    occurred_at: Mapped[int] = mapped_column(BigInteger)

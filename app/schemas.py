@@ -144,7 +144,7 @@ class CategoryPermissionRead(BaseModel):
 
 class TodoCreate(BaseModel):
     parent_id: int | None = Field(default=None, gt=0)
-    user_id: str = Field(min_length=1, max_length=50)
+    user_id: str | None = Field(default=None, min_length=1, max_length=50)
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
     completed: bool = False
@@ -155,8 +155,8 @@ class TodoCreate(BaseModel):
 
     @field_validator("user_id")
     @classmethod
-    def normalize_user_id(cls, value: str) -> str:
-        return normalize_required_text(value, "user_id")
+    def normalize_user_id(cls, value: str | None) -> str | None:
+        return normalize_required_text(value, "user_id") if value is not None else None
 
     @field_validator("tags")
     @classmethod
@@ -188,7 +188,30 @@ class TodoUpdate(BaseModel):
         return normalize_tag_names(tag_names)
 
 
+class ActorRead(BaseModel):
+    type: str
+    id: int | str
+    name: str
+    user_id: str
+
+
+class TodoEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    todo_id: int
+    history_id: str
+    title: str
+    actor: ActorRead
+    action: str
+    changes: dict
+    occurred_at: int
+
+
 class TodoItemRead(BaseModel):
+    created_by: ActorRead | None
+    updated_by: ActorRead | None
+    history_id: str | None
     model_config = ConfigDict(from_attributes=True)
 
     id: int

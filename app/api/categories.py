@@ -1,14 +1,13 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.access import Actor, CurrentActor, serialize_write
+from app.api.auth import CurrentUser, DbSession
+from app.api.history import record
 from app.api.users import get_user_or_404, is_admin, require_admin
-from app.database import get_db
-from app.models import Category, CategoryPermission, User
+from app.models import AccessKey, Category, CategoryPermission, Todo, User
 from app.schemas import (
     CategoryCreate,
     CategoryPermissionRead,
@@ -18,8 +17,6 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/categories", tags=["categories"])
-DbSession = Annotated[Session, Depends(get_db)]
-CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def get_category_or_404(category_id: int, db: Session) -> Category:
@@ -79,10 +76,14 @@ def create_category(payload: CategoryCreate, current_user: CurrentUser, db: DbSe
 
 
 @router.get("", response_model=list[CategoryRead])
-def list_categories(current_user: CurrentUser, db: DbSession) -> list[Category]:
+def list_categories(actor: CurrentActor, db: DbSession) -> list[Category]:
+    actor.require("categories:read")
+    current_user = actor.user
     statement = select(Category).order_by(Category.name, Category.id)
     if not is_admin(current_user):
         statement = statement.join(CategoryPermission).where(CategoryPermission.user_id == current_user.id)
+    if actor.key and actor.key.category_ids is not None:
+        statement = statement.where(Category.id.in_(actor.key.category_ids))
     return list(db.scalars(statement))
 
 
@@ -133,8 +134,10 @@ def delete_category_permission(category_id: int, user_id: str, current_user: Cur
 
 
 @router.get("/{category_id}", response_model=CategoryRead)
-def get_category(category_id: int, current_user: CurrentUser, db: DbSession) -> Category:
-    return get_viewable_category_or_404(category_id, current_user, db)
+def get_category(category_id: int, actor: CurrentActor, db: DbSession) -> Category:
+    actor.require("categories:read")
+    actor.require_category(category_id)
+    return get_viewable_category_or_404(category_id, actor.user, db)
 
 
 @router.patch("/{category_id}", response_model=CategoryRead)
@@ -152,7 +155,14 @@ def update_category(category_id: int, payload: CategoryUpdate, current_user: Cur
 @router.delete("/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_category(category_id: int, current_user: CurrentUser, db: DbSession) -> Response:
     require_admin(current_user)
+    serialize_write(db)
     category = get_category_or_404(category_id, db)
+    # SQLite can reuse a removed category ID. Never transfer its grants to a new category.
+    for key in db.scalars(select(AccessKey)):
+        if key.category_ids and category_id in key.category_ids:
+            key.category_ids = [i for i in key.category_ids if i != category_id]
+    for todo in db.scalars(select(Todo).where(Todo.category_id == category_id)):
+        record(db, Actor(current_user), todo, "move", {"category_id": [category_id, None]})
     db.delete(category)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

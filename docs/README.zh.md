@@ -171,6 +171,15 @@ TODO 的原始创建者始终可以操作自己的 TODO。没有分类的 TODO �
 | `PATCH` | `/api/v1/todos/{id}` | 所有者或拥有分类 `edit` 权限的用户 |
 | `DELETE` | `/api/v1/todos/{id}` | 所有者或拥有分类 `edit` 权限的用户 |
 
+### 个人访问密钥和操作记录
+
+在「个人中心 → 访问密钥」为每个 AI 分别创建密钥。完整密钥只显示一次，请保存到客户端的凭据存储。通过 HTTPS 发送 `Authorization: Bearer <key>`，用 `GET /api/v1/auth/whoami` 查看身份和授权范围。密钥无权管理账号、密钥、操作记录或分类权限。
+
+- 使用登录会话对 `/api/v1/access-keys` 执行 GET、POST，或对 `/{id}` 执行 PUT、DELETE。向 `/{id}/pause`、`/resume`、`/rotate`、`/revoke` 发送 POST 可暂停、恢复、重新生成或永久撤销。重新生成保留 ID 和有效期。
+- 待办权限为 `todos:read/create/update/complete/move/delete`（每项单独授权），分类读取为 `categories:read`。仅有新建权限时只返回新待办 ID。编辑已有待办或添加子任务需要查看待办权限。
+- `category_ids: null` 代表所有可访问分类，包括未来新增分类，空数组代表不含任何分类。未分类私人待办和他人共享的待办分别授权。修改范围默认仅此密钥创建（`created_by_self`），另可选本人拥有（`owned`）或全部可访问（`all`），始终受账号权限限制。
+- 在「个人中心 → 操作记录」或单条待办查看本人执行的操作和本人拥有的待办变更。`GET /api/v1/todo-history` 支持 `history_id`、`before`（事件 ID）和 `limit`。删除后仍保留待办标题、变更前后的字段值及操作者快照。旧待办的创建来源未知。密钥名称会展示给协作者，请勿在名称中包含机密信息。
+
 ### 子任务
 
 创建子任务时，向 `POST /api/v1/todos` 传入父待办的 `parent_id` 和当前登录用户的 `user_id`。
@@ -183,7 +192,7 @@ TODO 的原始创建者始终可以操作自己的 TODO。没有分类的 TODO �
 
 ### 创建待办
 
-创建 TODO 时必须传入当前认证用户的 ID：
+登录会话创建 TODO 时必须传入当前认证用户的 ID，访问密钥可省略该字段。
 
 ```json
 {

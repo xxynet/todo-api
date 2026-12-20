@@ -9,6 +9,8 @@ from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
 from app import models  # noqa: F401
+from app.api.access_keys import router as keys_router
+from app.api.history import router as history_router
 from app.api.auth import router as auth_router
 from app.api.categories import router as categories_router
 from app.api.setup import router as setup_router
@@ -65,6 +67,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
+    app.include_router(keys_router, prefix="/api/v1")
+    app.include_router(history_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")

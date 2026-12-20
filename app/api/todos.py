@@ -1,19 +1,19 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, joinedload, selectinload, with_expression
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, joinedload, selectinload, with_expression, with_loader_criteria
 
-from app.api.auth import get_current_user
+from app.access import Actor, CurrentActor
+from app.api.history import record, record_changes, state
 from app.api.categories import get_category_or_404, require_category_editor
 from app.api.users import is_admin
 from app.database import get_db
-from app.models import CategoryPermission, Tag, Todo, User
+from app.models import Category, CategoryPermission, Tag, Todo, User
 from app.schemas import TodoCreate, TodoRead, TodoUpdate, validate_schedule
 
 router = APIRouter(prefix="/todos", tags=["todos"])
 DbSession = Annotated[Session, Depends(get_db)]
-CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def todo_access_filter(current_user: User, *, edit: bool = False):
@@ -25,12 +25,16 @@ def todo_access_filter(current_user: User, *, edit: bool = False):
     return or_(Todo.user_id == current_user.id, Todo.category_id.in_(categories))
 
 
-def visible_todos(current_user: User):
-    return (
+def visible_todos(actor: Actor):
+    current_user = actor.user
+    editable = todo_access_filter(current_user, edit=True) & actor.todo_filter(edit=True)
+    if not actor.allows("todos:update"):
+        editable = False
+    statement = (
         select(Todo)
-        .where(todo_access_filter(current_user))
+        .where(todo_access_filter(current_user), actor.todo_filter())
         .options(
-            with_expression(Todo.can_edit, todo_access_filter(current_user, edit=True)),
+            with_expression(Todo.can_edit, func.coalesce(editable, False)),
             joinedload(Todo.category),
             selectinload(Todo.tags),
             joinedload(Todo.subtasks).joinedload(Todo.category),
@@ -38,23 +42,23 @@ def visible_todos(current_user: User):
         )
         .execution_options(populate_existing=True)
     )
+    if not actor.allows("categories:read"):
+        statement = statement.options(with_loader_criteria(Category, False))
+    return statement
 
 
-def get_viewable_todo_or_404(todo_id: int, current_user: User, db: Session) -> Todo:
-    todo = db.scalars(visible_todos(current_user).where(Todo.id == todo_id)).unique().one_or_none()
+def get_viewable_todo_or_404(todo_id: int, actor: Actor, db: Session) -> Todo:
+    todo = db.scalars(visible_todos(actor).where(Todo.id == todo_id)).unique().one_or_none()
     if todo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Todo not found")
     return todo
 
 
-def get_editable_todo_or_404(todo_id: int, current_user: User, db: Session) -> Todo:
-    # Serialize SQLite writes before reading the family, including concurrent category moves.
-    if db.get_bind().dialect.name == "sqlite":
-        connection = db.connection()
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
-    todo = get_viewable_todo_or_404(todo_id, current_user, db)
-    if not todo.can_edit:
+def get_editable_todo_or_404(todo_id: int, actor: Actor, db: Session) -> Todo:
+    todo = get_viewable_todo_or_404(todo_id, actor, db)
+    if not db.scalar(select(Todo.id).where(
+        Todo.id == todo_id, todo_access_filter(actor.user, edit=True), actor.todo_filter(edit=True)
+    )):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Edit permission is required for this TODO")
     return todo
 
@@ -88,16 +92,24 @@ def validate_todo_schedule(start_at, end_at) -> None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
 
-@router.post("", response_model=TodoRead, status_code=status.HTTP_201_CREATED)
-def create_todo(payload: TodoCreate, current_user: CurrentUser, db: DbSession) -> Todo:
-    if payload.user_id != current_user.id:
+@router.post("", response_model=TodoRead | dict[str, int], status_code=status.HTTP_201_CREATED)
+def create_todo(payload: TodoCreate, actor: CurrentActor, db: DbSession) -> Todo | dict:
+    actor.require("todos:create")
+    current_user = actor.user
+    if payload.completed:
+        actor.require("todos:complete")
+    if actor.key is None and payload.user_id is None:
+        raise HTTPException(422, "user_id is required for login sessions")
+    if payload.user_id is not None and payload.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="TODO user_id must match the authenticated user",
         )
     todo_data = payload.model_dump()
+    todo_data["user_id"] = current_user.id
     if payload.parent_id is not None:
-        parent = get_editable_todo_or_404(payload.parent_id, current_user, db)
+        actor.require("todos:read")
+        parent = get_editable_todo_or_404(payload.parent_id, actor, db)
         if parent.parent_id is not None:
             raise HTTPException(422, "Subtasks cannot have subtasks")
         if payload.category_id is not None and payload.category_id != parent.category_id:
@@ -107,28 +119,38 @@ def create_todo(payload: TodoCreate, current_user: CurrentUser, db: DbSession) -
             category_id=parent.category_id,
             sort_order=parent.subtasks[-1].sort_order + 1 if parent.subtasks else 0,
         )
-        if not payload.completed:
+        if not payload.completed and parent.completed:
+            actor.require("todos:complete")
+            before = state(parent)
             parent.completed = False
-    elif payload.category_id is not None:
-        require_category_editor(payload.category_id, current_user, db)
+            record_changes(db, actor, parent, before)
+    else:
+        actor.require_category(payload.category_id)
+        if payload.category_id is not None:
+            require_category_editor(payload.category_id, current_user, db)
     tag_names = todo_data.pop("tags")
     todo = Todo(**todo_data, tags=get_or_create_tags(tag_names, db))
     db.add(todo)
+    db.flush()
+    record(db, actor, todo, "create")
     db.commit()
-    return get_viewable_todo_or_404(todo.id, current_user, db)
+    if not actor.allows("todos:read"):
+        return {"id": todo.id}
+    return get_viewable_todo_or_404(todo.id, actor, db)
 
 
 @router.get("", response_model=list[TodoRead])
 def list_todos(
-    current_user: CurrentUser,
+    actor: CurrentActor,
     db: DbSession,
     completed: Annotated[bool | None, Query()] = None,
     category_id: Annotated[int | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[Todo]:
+    actor.require("todos:read")
     statement = (
-        visible_todos(current_user)
+        visible_todos(actor)
         .where(Todo.parent_id.is_(None))
         .order_by(Todo.created_at.desc(), Todo.id.desc())
         .offset(offset).limit(limit)
@@ -141,13 +163,25 @@ def list_todos(
 
 
 @router.get("/{todo_id}", response_model=TodoRead)
-def get_todo(todo_id: int, current_user: CurrentUser, db: DbSession) -> Todo:
-    return get_viewable_todo_or_404(todo_id, current_user, db)
+def get_todo(todo_id: int, actor: CurrentActor, db: DbSession) -> Todo:
+    actor.require("todos:read")
+    return get_viewable_todo_or_404(todo_id, actor, db)
 
 
 @router.patch("/{todo_id}", response_model=TodoRead)
-def update_todo(todo_id: int, payload: TodoUpdate, current_user: CurrentUser, db: DbSession) -> Todo:
-    todo = get_editable_todo_or_404(todo_id, current_user, db)
+def update_todo(todo_id: int, payload: TodoUpdate, actor: CurrentActor, db: DbSession) -> Todo:
+    current_user = actor.user
+    fields = payload.model_fields_set
+    if "completed" in fields or payload.complete_subtasks:
+        actor.require("todos:complete")
+    if "category_id" in fields:
+        actor.require("todos:move")
+        actor.require_category(payload.category_id)
+    if fields - {"completed", "complete_subtasks", "category_id"} or not fields:
+        actor.require("todos:update")
+    actor.require("todos:read")
+    todo = get_editable_todo_or_404(todo_id, actor, db)
+    originals = {item: state(item) for item in [todo, *todo.subtasks]}
     changes = payload.model_dump(exclude_unset=True, exclude={"complete_subtasks", "subtask_ids"})
     if payload.complete_subtasks and (todo.parent_id is not None or payload.completed is not True):
         raise HTTPException(422, "Only a parent being completed can complete its subtasks")
@@ -166,12 +200,15 @@ def update_todo(todo_id: int, payload: TodoUpdate, current_user: CurrentUser, db
             child.completed = True
     elif payload.completed is False and todo.parent_id is not None:
         parent = db.get(Todo, todo.parent_id)
+        originals[parent] = state(parent)
         parent.completed = False
     if changes.get("title") is None and "title" in changes:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Title cannot be null")
     if changes.get("completed") is None and "completed" in changes:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Completed cannot be null")
     if "category_id" in changes:
+        if actor.key and changes["category_id"] is None and todo.user_id != current_user.id:
+            raise HTTPException(403, "Cannot move a shared task into another user's private space")
         if todo.parent_id is not None:
             raise HTTPException(422, "Subtasks inherit their parent's category")
         validate_category(changes["category_id"], db)
@@ -180,7 +217,7 @@ def update_todo(todo_id: int, payload: TodoUpdate, current_user: CurrentUser, db
         for child in todo.subtasks:
             child.category_id = changes["category_id"]
     if "tags" in changes:
-        todo.tags = get_or_create_tags(changes.pop("tags"), db)
+        todo.tags = get_or_create_tags(changes.pop("tags") or [], db)
 
     start_at = changes.get("scheduled_start_at", todo.scheduled_start_at)
     end_at = changes.get("scheduled_end_at", todo.scheduled_end_at)
@@ -189,13 +226,19 @@ def update_todo(todo_id: int, payload: TodoUpdate, current_user: CurrentUser, db
     for field, value in changes.items():
         setattr(todo, field, value)
 
+    for item, original in originals.items():
+        record_changes(db, actor, item, original)
     db.commit()
-    return get_viewable_todo_or_404(todo.id, current_user, db)
+    return get_viewable_todo_or_404(todo.id, actor, db)
 
 
 @router.delete("/{todo_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_todo(todo_id: int, current_user: CurrentUser, db: DbSession) -> Response:
-    todo = get_editable_todo_or_404(todo_id, current_user, db)
+def delete_todo(todo_id: int, actor: CurrentActor, db: DbSession) -> Response:
+    actor.require("todos:delete")
+    todo = get_editable_todo_or_404(todo_id, actor, db)
+    for item in [*todo.subtasks, todo]:
+        actor.check_related(item)
+        record(db, actor, item, "delete")
     db.delete(todo)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

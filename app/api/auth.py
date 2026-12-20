@@ -52,6 +52,9 @@ def get_current_user(
     return get_access_token(bearer_credentials, db).user
 
 
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
 def issue_token_pair(user: User, db: Session) -> TokenPairRead:
     """签发一对新的访问/刷新令牌并落库（仅存哈希）"""
     now = int(time.time())

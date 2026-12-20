@@ -50,6 +50,10 @@ def _migrate_legacy_schema(database_engine: Engine) -> None:
     """create_all 只建缺失的表，不会修改已存在的表；旧库需要补列"""
     inspector = inspect(database_engine)
     todo_columns = {column["name"] for column in inspector.get_columns("todos")}
+    with database_engine.begin() as connection:
+        for name, kind in (("created_by", "JSON"), ("updated_by", "JSON"), ("history_id", "VARCHAR(32)")):
+            if name not in todo_columns:
+                connection.execute(text(f"ALTER TABLE todos ADD COLUMN {name} {kind}"))
     if not {"parent_id", "sort_order"} <= todo_columns:
         with database_engine.begin() as connection:
             if "parent_id" not in todo_columns:

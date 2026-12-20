@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useSession } from '../stores/session'
+import type { TodoItem } from '../api/types'
 import { useRoute } from 'vue-router'
-import { matchesTask } from '../composables/subtasks'
+import { matchesTask, sourceId } from '../composables/subtasks'
 import { useTodos } from '../composables/useTodos'
 import { parseApiDate } from '../utils/datetime'
 import { t, useI18n } from '../i18n'
+import HistoryModal from '../components/HistoryModal.vue'
 import TodoCard from '../components/TodoCard.vue'
 import TodoFormModal from '../components/TodoFormModal.vue'
 import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
@@ -23,6 +26,7 @@ const PAGE_SIZE = 10
 type StatusFilter = 'all' | 'active' | 'done'
 type SortKey = 'created_desc' | 'created_asc' | 'schedule_asc' | 'schedule_desc' | 'title_asc'
 
+const historyItem = ref<TodoItem>()
 const { locale } = useI18n()
 
 const sortOptions = computed<AppSelectOption<SortKey>[]>(() => [
@@ -45,12 +49,30 @@ const categoryFilter = ref<number | 'all'>('all')
 const searchQuery = ref('')
 
 const page = ref(1)
+const session = useSession()
+const source = ref('all')
+const sources = computed(() => {
+  const options = new Map<string, string>([['all', t('history.sources')]])
+  for (const todo of todos.value) {
+    for (const item of [todo, ...todo.subtasks]) {
+      const by = item.created_by
+      const label = !by ? t('history.legacy') : by.type === 'access_key' ? by.name + ' · #' + by.id
+        : by.id === session.user.value?.id ? t('history.mine') : by.name + ' · @' + by.id
+      if (!options.has(sourceId(item))) options.set(sourceId(item), label)
+    }
+  }
+  return Array.from(options, ([value, label]) => ({ value, label }))
+})
+watch(sources, options => {
+  if (!options.some(o => o.value === source.value)) source.value = 'all'
+})
 
 const query = computed(() => searchQuery.value.trim().toLocaleLowerCase())
 
 /** 依据分类、状态、关键词与排序得到当前应展示的待办 */
 const visibleTodos = computed(() => {
   const filtered = todos.value.filter((todo) => {
+    if (source.value !== 'all' && ![todo, ...todo.subtasks].some(item => sourceId(item) === source.value)) return false
     if (categoryFilter.value !== 'all' && todo.category_id !== categoryFilter.value) return false
     if (statusFilter.value === 'active' && todo.completed) return false
     if (statusFilter.value === 'done' && !todo.completed) return false
@@ -95,7 +117,7 @@ const pageButtons = computed(() => {
   return pages
 })
 
-watch([statusFilter, categoryFilter, sortKey, searchQuery], () => {
+watch([source, statusFilter, categoryFilter, sortKey, searchQuery], () => {
   page.value = 1
 })
 
@@ -183,6 +205,7 @@ watch(categories, (items) => {
             :placeholder="t('todos.searchPlaceholder')"
           />
         </div>
+        <AppSelect v-model="source" class="sort-select" :options="sources" :aria-label="t('history.source')" />
         <AppSelect v-model="sortKey" class="sort-select" :options="sortOptions" :aria-label="t('todos.sortAria')" />
         <button type="button" class="btn" :disabled="loading || busyIds.size > 0" @click="refreshAll">
           <Refresh class="icon" />
@@ -213,7 +236,7 @@ watch(categories, (items) => {
           :key="todo.id"
           :todo="todo"
           :busy="busyIds.has(todo.id)"
-          :query="query"
+          :query="query" :source="source" @history="historyItem = $event"
           :add-subtask="addSubtask"
           @toggle="toggleCompleted"
           @edit="openEdit"
@@ -257,6 +280,7 @@ watch(categories, (items) => {
       </footer>
     </section>
 
+    <HistoryModal :open="!!historyItem" :item="historyItem" @close="historyItem = undefined" />
     <TodoFormModal
       :open="formOpen"
       :todo="editingTodo"

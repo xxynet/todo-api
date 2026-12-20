@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Todo, TodoItem } from '../api/types'
+import ActionMenu from './ActionMenu.vue'
 import SubtaskList from './SubtaskList.vue'
 import { useSession } from '../stores/session'
 import { formatDateTime, formatSchedule, parseApiDate } from '../utils/datetime'
 import { t } from '../i18n'
-import { Check, EditPen, Delete, AlarmClock, Folder, User, Plus } from '@element-plus/icons-vue'
+import { Key, Clock, Check, EditPen, Delete, AlarmClock, Folder, User, Plus } from '@element-plus/icons-vue'
 
 const props = defineProps<{
   todo: Todo
+  source?: string
   query: string
   addSubtask: (parentId: number, title: string) => Promise<boolean>
   busy?: boolean
 }>()
 
-const emit = defineEmits<{ toggle: [item: TodoItem]; edit: [item: TodoItem]; remove: [item: TodoItem]; reorder: [ids: number[]] }>()
+const emit = defineEmits<{ history: [item: TodoItem]; toggle: [item: TodoItem]; edit: [item: TodoItem]; remove: [item: TodoItem]; reorder: [ids: number[]] }>()
 const list = ref<InstanceType<typeof SubtaskList>>()
 
 const session = useSession()
@@ -66,31 +68,41 @@ const checkLabel = computed(() =>
           <AlarmClock class="icon" />
           {{ scheduleText }}
         </span>
+        <span v-if="todo.created_by?.type === 'access_key'" class="chip chip-category source-badge">
+          <Key class="icon" />{{ t('history.badge', { name: todo.created_by.name }) }}
+        </span>
         <span class="todo-time">{{ t('todoCard.createdAt', { time: formatDateTime(todo.created_at) }) }}</span>
       </div>
     </div>
 
-    <div v-if="todo.can_edit" class="todo-actions">
-      <button type="button" class="icon-btn" :title="t('subtasks.add')" :disabled="busy" @click="list?.startAdding()">
-        <Plus class="icon" />
-      </button>
-      <button type="button" class="icon-btn" :title="t('todoCard.edit')" :disabled="busy" @click="emit('edit', todo)">
-        <EditPen class="icon" />
-      </button>
-      <button
-        type="button"
-        class="icon-btn icon-btn-danger"
-        :title="t('todoCard.delete')"
-        :disabled="busy"
-        @click="emit('remove', todo)"
-      >
-        <Delete class="icon" />
-      </button>
+    <div class="todo-tools">
+      <div v-if="todo.can_edit" class="todo-actions">
+        <button type="button" class="icon-btn" :title="t('subtasks.add')" :disabled="busy" @click="list?.startAdding()">
+          <Plus class="icon" />
+        </button>
+        <button type="button" class="icon-btn" :title="t('todoCard.edit')" :disabled="busy" @click="emit('edit', todo)">
+          <EditPen class="icon" />
+        </button>
+      </div>
+      <ActionMenu :name="todo.title" :disabled="busy">
+        <button type="button" role="menuitem" @click="emit('history', todo)">
+          <Clock class="icon" />{{ t('history.title') }}
+        </button>
+        <button v-if="todo.can_edit" type="button" role="menuitem" class="danger" @click="emit('remove', todo)">
+          <Delete class="icon" />{{ t('todoCard.delete') }}
+        </button>
+      </ActionMenu>
     </div>
     <SubtaskList
-      ref="list" :todo="todo" :busy="busy" :query="query" :add-subtask="addSubtask"
+      @history="emit('history', $event)"
+      :source="source" ref="list" :todo="todo" :busy="busy" :query="query" :add-subtask="addSubtask"
       @toggle="emit('toggle', $event)" @edit="emit('edit', $event)"
       @remove="emit('remove', $event)" @reorder="emit('reorder', $event)"
     />
   </li>
 </template>
+
+<style scoped>
+.source-badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.todo-tools { display: flex; align-items: center; gap: 2px; }
+</style>

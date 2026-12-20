@@ -39,8 +39,8 @@ small, .empty { color: var(--text-secondary); }
 .empty { padding: 32px 0; text-align: center; }
 .add { width: 100%; margin-top: 14px; }
 .todo-list { gap: 0; }
-.agenda :deep(.todo-card) { padding: 12px 0; border: none; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; gap: 6px 9px; grid-template-columns: auto minmax(0, 1fr); }
-.agenda :deep(.todo-actions) { grid-column: 2; opacity: 1; }
+.agenda :deep(.todo-card) { padding: 12px 0; border: none; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; gap: 6px 9px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.agenda :deep(.todo-actions) { opacity: 1; }
 .agenda :deep(.subtasks) { grid-column: 1 / -1; }
 .agenda :deep(.todo-time) { display: none; }
 .agenda :deep(.chip) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
