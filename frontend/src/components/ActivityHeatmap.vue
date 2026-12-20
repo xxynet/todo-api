@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { ActivityDay } from '../api/types'
 import { t, useI18n } from '../i18n'
 
@@ -7,6 +7,12 @@ import { t, useI18n } from '../i18n'
 const props = defineProps<{ days: ActivityDay[] }>()
 
 const { locale } = useI18n()
+const scrollArea = ref<HTMLDivElement>()
+
+onMounted(() => {
+  const area = scrollArea.value
+  if (area) area.scrollLeft = area.scrollWidth
+})
 
 /** "YYYY-MM-DD" → 本地时区的 Date（直接 new Date(str) 会按 UTC 解析导致日期偏移） */
 function toLocalDate(dateStr: string): Date {
@@ -89,10 +95,10 @@ function cellTitle(cell: HeatCell): string {
 </script>
 
 <template>
-  <section class="card profile-section profile-heatmap-card">
+  <section class="card profile-section">
     <h3>{{ t('profile.heatmap.title') }}</h3>
     <p class="muted heatmap-summary">{{ summaryText }}</p>
-    <div class="heatmap-scroll">
+    <div ref="scrollArea" class="heatmap-scroll">
       <div class="heatmap-body">
         <div class="heatmap-weekdays" aria-hidden="true">
           <span
@@ -119,16 +125,16 @@ function cellTitle(cell: HeatCell): string {
           </div>
         </div>
       </div>
-      <div class="heatmap-legend">
-        <span class="muted">{{ t('profile.heatmap.less') }}</span>
-        <span
-          v-for="level in 5"
-          :key="level"
-          class="heatmap-cell"
-          :class="`heatmap-level-${level - 1}`"
-        />
-        <span class="muted">{{ t('profile.heatmap.more') }}</span>
-      </div>
+    </div>
+    <div class="heatmap-legend">
+      <span class="muted">{{ t('profile.heatmap.less') }}</span>
+      <span
+        v-for="level in 5"
+        :key="level"
+        class="heatmap-cell"
+        :class="`heatmap-level-${level - 1}`"
+      />
+      <span class="muted">{{ t('profile.heatmap.more') }}</span>
     </div>
   </section>
 </template>
