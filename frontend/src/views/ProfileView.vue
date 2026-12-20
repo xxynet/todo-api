@@ -187,6 +187,7 @@ async function savePassword(): Promise<void> {
       :open="!!editor"
       :title="editor === 'nickname' ? t('profile.nicknameTitle') : t('profile.passwordTitle')"
       width="440px"
+      trap-focus
       @close="!saving && closeEditor()"
     >
       <form class="form profile-editor" novalidate @submit.prevent="editor === 'nickname' ? saveNickname() : savePassword()">
