@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { ArrowRight, Lock, User } from '@element-plus/icons-vue'
 import { getErrorMessage } from '../api/client'
 import { getMyActivity, updateMe } from '../api/users'
 import type { ActivityDay } from '../api/types'
@@ -8,6 +9,7 @@ import { toast } from '../composables/toast'
 import { formatDateTime, parseApiDate } from '../utils/datetime'
 import { t } from '../i18n'
 import ActivityHeatmap from '../components/ActivityHeatmap.vue'
+import AppModal from '../components/AppModal.vue'
 
 const session = useSession()
 
@@ -42,11 +44,28 @@ const passwordForm = reactive({ password: '', confirmPassword: '' })
 const passwordErrors = reactive({ password: '', confirmPassword: '' })
 const passwordSaving = ref(false)
 
-function startEditNickname(): void {
+const editor = ref<'nickname' | 'password' | null>(null)
+const saving = computed(() => nicknameSaving.value || passwordSaving.value)
+const firstInput = ref<HTMLInputElement>()
+let trigger: HTMLButtonElement | null = null
+
+async function openEditor(field: 'nickname' | 'password', event: MouseEvent) {
+  trigger = event.currentTarget as HTMLButtonElement
   nicknameForm.nickname = user.value?.nickname ?? ''
+  editor.value = field
+  await nextTick()
+  firstInput.value?.focus()
 }
 
-startEditNickname()
+function closeEditor() {
+  editor.value = null
+  nicknameError.value = ''
+  passwordForm.password = ''
+  passwordForm.confirmPassword = ''
+  passwordErrors.password = ''
+  passwordErrors.confirmPassword = ''
+  void nextTick(() => trigger?.focus())
+}
 
 async function saveNickname(): Promise<void> {
   if (nicknameSaving.value) return
@@ -61,6 +80,7 @@ async function saveNickname(): Promise<void> {
     return
   }
   if (nickname === user.value?.nickname) {
+    closeEditor()
     toast.info(t('profile.nicknameUnchanged'))
     return
   }
@@ -68,6 +88,7 @@ async function saveNickname(): Promise<void> {
   try {
     const updated = await updateMe({ nickname })
     session.setUser(updated)
+    closeEditor()
     toast.success(t('profile.nicknameUpdated'))
   } catch (error) {
     nicknameError.value = getErrorMessage(error)
@@ -96,8 +117,7 @@ async function savePassword(): Promise<void> {
   try {
     await updateMe({ password: passwordForm.password })
     toast.success(t('profile.passwordUpdated'))
-    passwordForm.password = ''
-    passwordForm.confirmPassword = ''
+    closeEditor()
   } catch (error) {
     toast.error(getErrorMessage(error))
   } finally {
@@ -115,7 +135,7 @@ async function savePassword(): Promise<void> {
       </div>
     </header>
 
-    <div class="profile-grid">
+    <div class="profile-grid" :inert="!!editor">
       <section class="card profile-card">
         <div class="profile-identity">
           <span class="avatar">{{ avatarText }}</span>
@@ -142,6 +162,18 @@ async function savePassword(): Promise<void> {
           </div>
         </dl>
       </section>
+      <div class="card profile-settings">
+        <button type="button" aria-haspopup="dialog" @click="openEditor('nickname', $event)">
+          <User class="icon" />
+          {{ t('profile.nicknameTitle') }}
+          <ArrowRight class="icon" />
+        </button>
+        <button type="button" aria-haspopup="dialog" @click="openEditor('password', $event)">
+          <Lock class="icon" />
+          {{ t('profile.passwordTitle') }}
+          <ArrowRight class="icon" />
+        </button>
+      </div>
 
       <ActivityHeatmap v-if="activity" :days="activity" />
       <section v-else class="card profile-section">
@@ -149,13 +181,21 @@ async function savePassword(): Promise<void> {
         <p class="muted">{{ activityFailed ? t('profile.heatmap.loadFailed') : t('common.loading') }}</p>
       </section>
 
-      <section class="card profile-section">
-        <h3>{{ t('profile.nicknameTitle') }}</h3>
-        <form class="form" novalidate @submit.prevent="saveNickname">
+    </div>
+
+    <AppModal
+      :open="!!editor"
+      :title="editor === 'nickname' ? t('profile.nicknameTitle') : t('profile.passwordTitle')"
+      width="440px"
+      @close="!saving && closeEditor()"
+    >
+      <form class="form profile-editor" novalidate @submit.prevent="editor === 'nickname' ? saveNickname() : savePassword()">
+        <template v-if="editor === 'nickname'">
           <div class="field">
             <label for="profile-nickname">{{ t('profile.nicknameLabel') }}</label>
             <input
               id="profile-nickname"
+              ref="firstInput"
               v-model="nicknameForm.nickname"
               type="text"
               maxlength="100"
@@ -163,19 +203,13 @@ async function savePassword(): Promise<void> {
             />
             <p v-if="nicknameError" class="field-error">{{ nicknameError }}</p>
           </div>
-          <button type="submit" class="btn btn-primary" :disabled="nicknameSaving">
-            {{ nicknameSaving ? t('common.saving') : t('profile.nicknameSave') }}
-          </button>
-        </form>
-      </section>
-
-      <section class="card profile-section">
-        <h3>{{ t('profile.passwordTitle') }}</h3>
-        <form class="form" novalidate @submit.prevent="savePassword">
+        </template>
+        <template v-else>
           <div class="field">
             <label for="profile-password">{{ t('profile.passwordLabel') }}</label>
             <input
               id="profile-password"
+              ref="firstInput"
               v-model="passwordForm.password"
               type="password"
               maxlength="128"
@@ -200,11 +234,14 @@ async function savePassword(): Promise<void> {
               {{ passwordErrors.confirmPassword }}
             </p>
           </div>
-          <button type="submit" class="btn btn-primary" :disabled="passwordSaving">
-            {{ passwordSaving ? t('common.saving') : t('profile.passwordSubmit') }}
+        </template>
+        <footer class="form-actions">
+          <button type="button" class="btn" :disabled="saving" @click="closeEditor">{{ t('common.cancel') }}</button>
+          <button type="submit" class="btn btn-primary" :disabled="saving">
+            {{ saving ? t('common.saving') : editor === 'nickname' ? t('profile.nicknameSave') : t('profile.passwordSubmit') }}
           </button>
-        </form>
-      </section>
-    </div>
+        </footer>
+      </form>
+    </AppModal>
   </div>
 </template>
