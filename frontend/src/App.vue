@@ -2,7 +2,7 @@
 import { computed, watch, watchEffect } from 'vue'
 import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Checked, Folder, List, User } from '@element-plus/icons-vue'
+import { Calendar, Checked, Folder, List, User } from '@element-plus/icons-vue'
 import { useSession } from './stores/session'
 import { settleConfirm } from './composables/confirm'
 import { toast } from './composables/toast'
@@ -48,6 +48,7 @@ const showChrome = computed(() => route.meta.chrome === true && session.isAuthen
 
 const navItems = computed<{ path: string; label: string; icon: Component }[]>(() => [
   { path: '/todos', label: t('nav.todos'), icon: List },
+  { path: '/calendar', label: t('nav.calendar'), icon: Calendar },
   { path: '/categories', label: t('nav.categories'), icon: Folder },
   { path: '/profile', label: t('nav.profile'), icon: User },
 ])
@@ -98,7 +99,7 @@ const navItems = computed<{ path: string; label: string; icon: Component }[]>(()
         :aria-label="item.label"
       >
         <component :is="item.icon" class="icon" />
-        <span class="nav-label">{{ item.label }}</span>
+        <span class="nav-label">{{ item.path === '/categories' ? t('nav.categoriesShort') : item.label }}</span>
       </RouterLink>
     </nav>
 

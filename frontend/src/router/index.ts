@@ -17,6 +17,11 @@ const router = createRouter({
       meta: { chrome: true, requiresAuth: true },
     },
     {
+      path: '/calendar',
+      component: () => import('../views/CalendarView.vue'),
+      meta: { chrome: true, requiresAuth: true },
+    },
+    {
       path: '/categories',
       component: () => import('../views/CategoriesView.vue'),
       meta: { chrome: true, requiresAuth: true },
