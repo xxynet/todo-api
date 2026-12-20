@@ -19,6 +19,7 @@ import AppSelect, { type AppSelectOption } from './AppSelect.vue'
 
 const props = defineProps<{
   open: boolean
+  initialStart?: string
   todo: TodoItem | null
   categories: Category[]
 }>()
@@ -62,7 +63,7 @@ function resetForm(): void {
   form.tags = todo ? [...todo.tags] : []
   form.startAt = todo?.scheduled_start_at
     ? formatDateTimeLocal(parseApiDate(todo.scheduled_start_at) ?? new Date())
-    : ''
+    : todo ? '' : props.initialStart ?? ''
   form.endAt = todo?.scheduled_end_at
     ? formatDateTimeLocal(parseApiDate(todo.scheduled_end_at) ?? new Date())
     : ''

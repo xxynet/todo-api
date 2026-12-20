@@ -1,0 +1,65 @@
+.tools, .legend, .legend span, .summary, .tabs, .dots { display: flex; align-items: center; }
+.tools { gap: 6px; margin-bottom: 18px; }
+h1 { font-size: 22px; margin-right: 8px; white-space: nowrap; }
+.legend { margin-left: auto; justify-content: end; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-secondary); }
+.legend span { gap: 6px; overflow-wrap: anywhere; }
+i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(308px, 30%, 350px); gap: 16px; align-items: start; }
+.month { overflow: hidden; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--border); }
+.weekday { text-align: center; font-size: 13px; padding: 12px 0; color: var(--text-secondary); background: var(--surface); }
+.day, .tabs button, .fold { background: var(--surface); border: none; color: inherit; font: inherit; padding: 0; }
+.day { display: flex; flex-direction: column; text-align: left; min-height: 122px; font-size: 13px; }
+.day:nth-child(7n), .day:nth-child(7n - 1) { background: var(--hover); }
+.day:hover, .fold:hover { background: var(--primary-soft); }
+.day[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--primary); background: var(--primary-soft); border-radius: 6px; }
+.day:focus-visible { outline-offset: -3px; }
+.number { display: grid; place-items: center; width: 26px; height: 26px; margin: 4px; border-radius: 50%; }
+.adjacent .number { color: var(--text-muted); }
+.day[aria-current=date] .number { background: var(--primary); color: white; font-weight: 600; }
+.bars { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 20px; gap: 3px; }
+.bar { margin: 0 4px; padding: 0 4px; border-left: 3px solid var(--tone); border-radius: 4px;
+  font-size: 12px; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bar, .agenda :deep(.chip-category) {
+  color: color-mix(in srgb, var(--tone) 58%, var(--text));
+  background: color-mix(in srgb, var(--tone) 15%, var(--surface));
+}
+.bar.left { margin-left: -1px; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.bar.right { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.done { opacity: .6; text-decoration: line-through; }
+.more { font-size: 12px; color: var(--text-secondary); margin: 2px 6px; }
+.dots, .fold { display: none; }
+.agenda { min-width: 0; padding: 0 16px 16px; }
+.tabs { gap: 20px; border-bottom: 1px solid var(--border); }
+.tabs button { padding: 13px 0; color: var(--text-secondary); font-size: 14px; }
+.tabs button[aria-pressed=true] { color: var(--primary); box-shadow: inset 0 -2px var(--primary); font-weight: 600; }
+.summary { justify-content: space-between; flex-wrap: wrap; margin: 16px 0 4px; }
+h2 { font-size: 16px; }
+small, .empty { color: var(--text-secondary); }
+.empty { padding: 32px 0; text-align: center; }
+.add { width: 100%; margin-top: 14px; }
+.todo-list { gap: 0; }
+.agenda :deep(.todo-card) { padding: 12px 0; border: none; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; gap: 6px 9px; grid-template-columns: auto minmax(0, 1fr); }
+.agenda :deep(.todo-actions) { grid-column: 2; opacity: 1; }
+.agenda :deep(.subtasks) { grid-column: 1 / -1; }
+.agenda :deep(.todo-time) { display: none; }
+.agenda :deep(.chip) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.agenda :deep(.todo-title) { font-size: 15px; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .legend, .bars, .more, .folded .outside { display: none; }
+  .grid { gap: 0; background: var(--surface); touch-action: pan-y; }
+  .day { min-height: 46px; align-items: center; font-size: 14px; }
+  .dots { display: flex; gap: 3px; }
+  i { width: 5px; height: 5px; }
+  .fold { display: grid; place-items: center; width: 100%; height: 32px; color: var(--text-secondary); }
+  .tools { margin-bottom: 12px; gap: 2px; }
+  h1 { font-size: 18px; margin-right: auto; }
+  .tools .icon-btn { width: 38px; height: 40px; }
+  .agenda { padding: 0 12px 12px; }
+}
+@media (max-width: 480px) {
+  .calendar { margin: -12px -10px 0; }
+  h1 { font-size: 16px; white-space: normal; }
+  .tools .btn { padding: 7px; }
+}

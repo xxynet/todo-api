@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { ArrowLeft, ArrowRight, Calendar, Close, Clock } from '@element-plus/icons-vue'
 import { t, useI18n } from '../i18n'
 import { formatDate, formatDateTimeLocal } from '../utils/datetime'
+import { monthDays, weekdaysFor } from '../utils/calendar'
 import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{ id: string; label: string; initial?: string }>()
@@ -27,22 +28,8 @@ function options(count: number) {
 }
 const hours = options(24)
 const minutes = options(60)
-const weekdays = computed(() => {
-  const formatter = new Intl.DateTimeFormat(locale.value, { weekday: 'short' })
-  // 2024-01-01 was a Monday.
-  return Array.from({ length: 7 }, (_, i) => formatter.format(new Date(2024, 0, i + 1)))
-})
-const days = computed(() => {
-  const year = month.value.getFullYear()
-  const index = month.value.getMonth()
-  const offset = (month.value.getDay() + 6) % 7
-  const lastDay = new Date(year, index + 1, 0).getDate()
-  const weeks = Math.ceil((offset + lastDay) / 7)
-  return Array.from({ length: weeks * 7 }, (_, i) => {
-    const day = new Date(year, index, 1 + i - offset)
-    return { day, key: formatDate(day), adjacent: day.getMonth() !== index }
-  })
-})
+const weekdays = computed(() => weekdaysFor(locale.value))
+const days = computed(() => monthDays(month.value))
 
 function selectDay(day: Date) {
   date.value = formatDate(day)

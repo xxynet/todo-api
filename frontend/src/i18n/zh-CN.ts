@@ -2,7 +2,18 @@
 export const zhCN = {
   // 全局
   'app.title': 'TODO 工作台',
-  'nav.todos': '待办事项',
+  'nav.todos': '待办',
+  'nav.calendar': '日历',
+  'nav.categoriesShort': '分类',
+  'calendar.day': '当日待办',
+  'calendar.inbox': '未安排',
+  'calendar.count': '{done}/{total} 完成',
+  'calendar.more': '+{n} 更多',
+  'calendar.empty': '当天暂无待办',
+  'calendar.clear': '没有未安排的待办',
+  'calendar.fold': '收起为单周',
+  'calendar.expand': '展开月历',
+  'calendar.items': '{date}，{n} 项待办',
   'nav.categories': '分类',
   'nav.profile': '个人中心',
   'nav.logout': '退出登录',
@@ -71,7 +82,7 @@ export const zhCN = {
   'placeholder.confirmNewPassword': '再次输入新密码',
 
   // 待办页
-  'todos.title': '待办事项',
+  'todos.title': '待办',
   'todos.count': '共 {count} 条匹配的待办',
   'todos.create': '新建待办',
   'todos.categories': '分类',
