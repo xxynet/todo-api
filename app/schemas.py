@@ -1,5 +1,5 @@
-from datetime import date, datetime
-from typing import Literal
+from datetime import date, datetime, timezone
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -142,7 +142,21 @@ class CategoryPermissionRead(BaseModel):
     created_at: datetime
 
 
-class TodoCreate(BaseModel):
+def utc_naive(value: datetime | None) -> datetime | None:
+    # SQLite drops offsets. Store and compare UTC wall times like the web client.
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+class TodoSchedule(BaseModel):
+    scheduled_start_at: datetime | None = None
+    scheduled_end_at: datetime | None = None
+
+    _utc = field_validator("scheduled_start_at", "scheduled_end_at")(utc_naive)
+
+
+class TodoCreate(TodoSchedule):
     parent_id: int | None = Field(default=None, gt=0)
     user_id: str | None = Field(default=None, min_length=1, max_length=50)
     title: str = Field(min_length=1, max_length=200)
@@ -150,8 +164,6 @@ class TodoCreate(BaseModel):
     completed: bool = False
     category_id: int | None = None
     tags: list[str] = Field(default_factory=list, max_length=20)
-    scheduled_start_at: datetime | None = None
-    scheduled_end_at: datetime | None = None
 
     @field_validator("user_id")
     @classmethod
@@ -169,7 +181,7 @@ class TodoCreate(BaseModel):
         return self
 
 
-class TodoUpdate(BaseModel):
+class TodoUpdate(TodoSchedule):
     complete_subtasks: bool = False
     subtask_ids: list[int] | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -177,8 +189,6 @@ class TodoUpdate(BaseModel):
     completed: bool | None = None
     category_id: int | None = None
     tags: list[str] | None = Field(default=None, max_length=20)
-    scheduled_start_at: datetime | None = None
-    scheduled_end_at: datetime | None = None
 
     @field_validator("tags")
     @classmethod
@@ -233,3 +243,27 @@ class TodoItemRead(BaseModel):
 class TodoRead(TodoItemRead):
     can_edit: bool
     subtasks: list[TodoItemRead]
+
+
+class BatchCreate(BaseModel, extra="forbid"):
+    action: Literal["create"]
+    data: TodoCreate
+
+
+class BatchUpdate(BaseModel, extra="forbid"):
+    action: Literal["update"]
+    id: int = Field(gt=0)
+    data: TodoUpdate
+
+    @field_validator("data")
+    @classmethod
+    def require_changes(cls, value: TodoUpdate) -> TodoUpdate:
+        if not value.model_fields_set:
+            raise ValueError("Provide at least one update field")
+        return value
+
+
+class TodoBatch(BaseModel, extra="forbid"):
+    items: list[Annotated[BatchCreate | BatchUpdate, Field(discriminator="action")]] = Field(
+        min_length=1, max_length=50
+    )

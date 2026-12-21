@@ -180,6 +180,29 @@ In Profile → Access keys, issue a separate key per agent. Copy the secret once
 - `category_ids: null` includes all accessible categories, including future ones. An empty array includes none. Private and shared tasks require separate opt-ins. The default write scope is `created_by_self`. Other options are `owned` and `all`. Account permissions still apply.
 - In Profile → Activity log or on a task, view actions by your account and changes to tasks you own. `GET /api/v1/todo-history` accepts `history_id`, `before` (event ID) and `limit`. Event data includes task titles, changed values and actor snapshots, retained after deletion. Earlier tasks have unknown provenance. Use a key name suitable for display to collaborators.
 
+### TODO queries and batch writes
+
+`GET /api/v1/todos?completed=false&tags=work&tags=urgent&sort_by=scheduled_end_at&order=asc&limit=10`
+
+- `q` matches literal text in the title or description. Repeat `tags` with `tag_mode=all` (default) or `any`. Combine with `category_id` and `completed`. Filters apply to parents by default and leave their children intact. Use `level=subtask` to query children directly.
+- `scheduled=false` finds unscheduled items. `overdue=true` requires an incomplete task with a past end time. Use `range_from` (inclusive) and/or `range_before` (exclusive) for overlapping schedules. A task without an end counts at its start. ISO timestamps are converted to UTC, with naive times treated as UTC. Encode a plus sign as `%2B` in URLs.
+- `sort_by` accepts `created_at` (default), `updated_at`, `scheduled_start_at`, `scheduled_end_at` or `title`. Use `order=asc|desc` (default descending), nulls last, ID breaks ties. `offset` defaults to 0 and `limit` to 50 (maximum 100).
+
+`POST /api/v1/todos/batch` accepts 1–50 ordered creates and updates with the same data and permissions as individual POST and PATCH requests. This example uses an access key. Login sessions must also supply `data.user_id` for creates.
+
+```json
+{
+  "items": [
+    {"action": "create", "data": {"title": "Review release notes", "tags": ["work"]}},
+    {"action": "update", "id": 42, "data": {"completed": true}}
+  ]
+}
+```
+
+Success returns an ordered array of ID objects. Any error rolls back the entire batch including history. Business errors include a zero-based `detail.index`. Completing a parent with unfinished children requires `complete_subtasks: true` in the update data.
+
+Both POST routes accept an optional `Idempotency-Key` header (1–128 visible ASCII characters without spaces). Use a fresh UUID per operation. For 24 hours the same key and payload under one account session identity or individual access key return the original IDs without repeating writes. Single creates return the current task when readable. A different payload or unavailable original task returns 409. Failed transactions do not consume the key.
+
 ### Subtasks
 
 `POST /api/v1/todos` accepts an optional `parent_id`. Supply the signed-in user's ID even when

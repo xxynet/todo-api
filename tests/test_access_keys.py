@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 import pytest
@@ -141,3 +142,120 @@ def test_shared_access_intersects_live_permissions(client, owner):
     assert client.get(TODOS, headers=key).json() == []
     assert [e["action"] for e in client.get(HISTORY, headers=member).json()] == ["update"]
     assert [e["action"] for e in client.get(HISTORY, headers=owner).json()] == ["update", "create"]
+
+
+BATCH = TODOS + "/batch"
+
+
+def test_query_schedule_and_pagination(client, owner):
+    def titles(**params):
+        response = client.get(TODOS, headers=owner, params=params)
+        assert response.status_code == 200, response.text
+        return [row["title"] for row in response.json()]
+
+    start = "2020-01-02T00:00:00+08:00"
+    end = "2020-01-03T00:00:00+08:00"
+    item = create(client, owner, title="A", scheduled_start_at="2020-01-01T15:00:00Z")
+    updated = client.patch(f"{TODOS}/{item['id']}", headers=owner,
+                           json={"scheduled_end_at": "2020-01-02T01:00:00+08:00"})
+    assert updated.status_code == 200
+    assert updated.json()["scheduled_end_at"] == "2020-01-01T17:00:00"
+    create(client, owner, title="B", scheduled_start_at=start)
+    create(client, owner, title="C", scheduled_start_at=end)
+    create(client, owner, title="D", scheduled_start_at="2020-01-01", scheduled_end_at=start, completed=True)
+    create(client, owner, title="E")
+    assert titles(range_from=start, range_before=end) == ["B", "A"]
+    assert titles(scheduled=False) == ["E"]
+    assert titles(overdue=True) == ["A"]
+    assert titles(overdue=False, scheduled=True) == ["D", "C", "B"]
+    assert titles(sort_by="scheduled_start_at", order="asc", limit=2, offset=1) == ["A", "B"]
+    assert titles(sort_by="title", order="asc") == list("ABCDE")
+    for params in (dict(range_from=end, range_before=start), dict(sort_by="bad"), dict(tags=[" "]), dict(limit=101)):
+        assert client.get(TODOS, headers=owner, params=params).status_code == 422
+
+
+def test_query_search_scope_and_subtasks(client, owner):
+    category = client.post(CATEGORIES, headers=owner, json={"name": "Team"}).json()["id"]
+    _, key = issue(client, owner, category_ids=[])
+    parent = create(client, owner, title="Project", description="50%_完成", tags=["WORK", "urgent"])
+    create(client, owner, title="project 50xx完成", tags=["work"])
+    create(client, owner, title="project", category_id=category, tags=["work", "urgent"])
+    child = create(client, owner, title="计划", parent_id=parent["id"])
+    params = dict(tags=["work", "urgent"], q="project")
+    assert [t["id"] for t in client.get(TODOS, headers=key, params=params).json()] == [parent["id"]]
+    assert len(client.get(TODOS, headers=key, params=params | {"tag_mode": "any"}).json()) == 2
+    assert [t["title"] for t in client.get(TODOS, headers=key, params={"q": "50%_"}).json()] == ["Project"]
+    assert client.get(TODOS, headers=key, params={"q": "计划"}).json() == []
+    assert client.get(TODOS, headers=key, params={"level": "subtask", "q": "计划"}).json()[0]["id"] == child["id"]
+
+
+def test_batch_atomic_and_retry(client, owner):
+    _, key = issue(client, owner)
+    headers = key | {"Idempotency-Key": "batch-1"}
+    parent = create(client, key)
+    child = dict(action="create", data=dict(title="child", tags=["tag"], parent_id=parent["id"]))
+    finish = dict(action="update", id=parent["id"], data=dict(completed=True))
+    payload = {"items": [child, finish]}
+    response = client.post(BATCH, headers=headers, json=payload)
+    assert response.status_code == 409 and response.json()["detail"]["index"] == 1
+    assert client.get(TODOS, headers=key).json()[0]["subtasks"] == []
+    assert len(client.get(HISTORY, headers=owner).json()) == 1
+    finish["data"].update(complete_subtasks=True, title="Finished", tags=["tag"])
+    result = client.post(BATCH, headers=headers, json=payload)
+    assert result.status_code == 200, result.text
+    task = client.get(TODOS, headers=key).json()[0]
+    assert task["completed"] and task["subtasks"][0]["completed"]
+    assert result.json() == [{"id": task["subtasks"][0]["id"]}, {"id": parent["id"]}]
+    assert client.post(BATCH, headers=headers, json=payload).json() == result.json()
+    assert len(client.get(HISTORY, headers=owner).json()) == 4
+    finish["data"]["title"] = "changed"
+    assert client.post(BATCH, headers=headers, json=payload).status_code == 409
+
+
+def test_batch_permissions_and_size(client, owner):
+    _, key = issue(client, owner, permissions=["todos:create"])
+    first = dict(action="create", data={"title": "first"})
+    finish = dict(action="update", id=1, data={"completed": True})
+    for items in ([], [first] * 51, [dict(action="delete", id=1)]):
+        assert client.post(BATCH, headers=key, json={"items": items}).status_code == 422
+    assert client.post(BATCH, headers=key, json={"items": [first, finish]}).status_code == 403
+    assert client.get(TODOS, headers=owner).json() == []
+    assert client.post(BATCH, headers=key, json={"items": [first]}).json() == [{"id": 1}]
+
+
+def test_idempotent_create_scope_and_deleted_id(client, owner):
+    _, key = issue(client, owner)
+    _, other = issue(client, owner, name="Other", permissions=["todos:create"])
+    headers = {"Idempotency-Key": "same"}
+    todo = create(client, key | headers)
+    assert create(client, key | headers) == todo
+    assert client.post(TODOS, headers=key | headers, json={"title": "changed"}).status_code == 409
+    assert client.delete(f"{TODOS}/{todo['id']}", headers=owner).status_code == 204
+    assert create(client, other | headers) == {"id": todo["id"]}
+    assert client.post(TODOS, headers=key | headers, json={"title": "Example"}).status_code == 409
+
+
+def test_concurrent_retry_and_policy_change(client, owner):
+    path, key = issue(client, owner)
+    headers = key | {"Idempotency-Key": "concurrent"}
+    payload = {"items": [{"action": "create", "data": {"title": "once"}}]}
+
+    def send(_):
+        return client.post(BATCH, headers=headers, json=payload)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        responses = list(pool.map(send, range(3)))
+    assert all(r.status_code == 200 and r.json() == [{"id": 1}] for r in responses)
+    assert len(client.get(HISTORY, headers=owner).json()) == 1
+    assert client.put(path, headers=owner, json=POLICY | {"permissions": ["todos:read"]}).status_code == 200
+    assert send(None).status_code == 403
+    assert client.put(path, headers=owner, json=POLICY | {"allow_uncategorized": False}).status_code == 200
+    assert send(None).status_code == 409
+
+
+def test_openapi_todo_operations(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    params = {p["name"] for p in paths[TODOS]["get"]["parameters"]}
+    assert {"tags", "range_from", "overdue", "sort_by", "level", "q"} <= params
+    for path in (TODOS, BATCH):
+        assert any(p["name"] == "Idempotency-Key" for p in paths[path]["post"]["parameters"])
