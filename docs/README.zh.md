@@ -180,6 +180,29 @@ TODO 的原始创建者始终可以操作自己的 TODO。没有分类的 TODO �
 - `category_ids: null` 代表所有可访问分类，包括未来新增分类，空数组代表不含任何分类。未分类私人待办和他人共享的待办分别授权。修改范围默认仅此密钥创建（`created_by_self`），另可选本人拥有（`owned`）或全部可访问（`all`），始终受账号权限限制。
 - 在「个人中心 → 操作记录」或单条待办查看本人执行的操作和本人拥有的待办变更。`GET /api/v1/todo-history` 支持 `history_id`、`before`（事件 ID）和 `limit`。删除后仍保留待办标题、变更前后的字段值及操作者快照。旧待办的创建来源未知。密钥名称会展示给协作者，请勿在名称中包含机密信息。
 
+### 查询和批量操作
+
+`GET /api/v1/todos?completed=false&tags=work&tags=urgent&sort_by=scheduled_end_at&order=asc&limit=10`
+
+- `q` 在标题和描述中按字面搜索。重复传入 `tags`，用 `tag_mode=all`（默认）或 `any` 指定全部或任一匹配。可组合 `category_id`、`completed`。默认只筛选父任务并保留完整子任务列表，传 `level=subtask` 可直接查询子任务。
+- `scheduled=false` 查询未安排时间的任务。`overdue=true` 查询已过结束时间且未完成的任务。用 `range_from`（含）和 `range_before`（不含）查询与时间范围重叠的排期，可只传一个边界。没有结束时间时按开始时刻判断。ISO 时间统一换算为 UTC，无时区时按 UTC 处理。URL 中的加号需编码为 `%2B`。
+- `sort_by` 支持 `created_at`（默认）、`updated_at`、`scheduled_start_at`、`scheduled_end_at`、`title`。`order=asc|desc` 默认降序，空值置后，同值按 ID 排序。`offset` 默认 0，`limit` 默认 50，最大 100。
+
+`POST /api/v1/todos/batch` 按顺序执行 1–50 项创建或更新，数据和权限与单条 POST、PATCH 一致。以下示例使用访问密钥，登录会话创建时还需填写 `data.user_id`。
+
+```json
+{
+  "items": [
+    {"action": "create", "data": {"title": "Review release notes", "tags": ["work"]}},
+    {"action": "update", "id": 42, "data": {"completed": true}}
+  ]
+}
+```
+
+成功时按顺序返回 ID 对象数组。任何一项失败都会回滚整批操作及操作记录，业务错误通过从 0 开始的 `detail.index` 标出失败项。完成含未完成子任务的父任务时，需在更新数据中明确传入 `complete_subtasks: true`。
+
+单条创建和批量接口均可传入请求头 `Idempotency-Key`（1–128 个不含空格的可见 ASCII 字符）。建议每次新操作生成一个 UUID。登录会话按账号隔离，访问密钥按密钥 ID 隔离。24 小时内用相同请求头和内容重试会返回原 ID，不重复写入。单条创建有读取权限时返回任务当前内容。请求内容变化或原任务已不可用时返回 409。失败的事务不占用幂等键。
+
 ### 子任务
 
 创建子任务时，向 `POST /api/v1/todos` 传入父待办的 `parent_id` 和当前登录用户的 `user_id`。
