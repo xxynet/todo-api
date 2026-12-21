@@ -49,7 +49,17 @@ export interface CategoryPermission {
   created_at: string
 }
 
+export interface Actor {
+  type: 'access_key' | 'user'
+  id: number | string
+  name: string
+  user_id: string
+}
+
 export interface TodoItem {
+  created_by: Actor | null
+  updated_by: Actor | null
+  history_id: string | null
   id: number
   parent_id: number | null
   sort_order: number

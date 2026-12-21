@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { ArrowRight, Lock, User } from '@element-plus/icons-vue'
+import { ArrowRight, Key, Clock, Lock, User } from '@element-plus/icons-vue'
 import { getErrorMessage } from '../api/client'
 import { getMyActivity, updateMe } from '../api/users'
 import type { ActivityDay } from '../api/types'
@@ -10,7 +10,11 @@ import { formatDateTime, parseApiDate } from '../utils/datetime'
 import { t } from '../i18n'
 import ActivityHeatmap from '../components/ActivityHeatmap.vue'
 import AppModal from '../components/AppModal.vue'
+import AccessKeysModal from '../components/AccessKeysModal.vue'
+import HistoryModal from '../components/HistoryModal.vue'
 
+const keysOpen = ref(false)
+const historyOpen = ref(false)
 const session = useSession()
 
 const user = computed(() => session.user.value)
@@ -135,7 +139,7 @@ async function savePassword(): Promise<void> {
       </div>
     </header>
 
-    <div class="profile-grid" :inert="!!editor">
+    <div class="profile-grid" :inert="!!editor || keysOpen || historyOpen">
       <section class="card profile-card">
         <div class="profile-identity">
           <span class="avatar">{{ avatarText }}</span>
@@ -173,6 +177,12 @@ async function savePassword(): Promise<void> {
           {{ t('profile.passwordTitle') }}
           <ArrowRight class="icon" />
         </button>
+        <button type="button" aria-haspopup="dialog" @click="keysOpen = true">
+          <Key class="icon" />{{ t('keys.title') }}<ArrowRight class="icon" />
+        </button>
+        <button type="button" aria-haspopup="dialog" @click="historyOpen = true">
+          <Clock class="icon" />{{ t('history.title') }}<ArrowRight class="icon" />
+        </button>
       </div>
 
       <ActivityHeatmap v-if="activity" :days="activity" />
@@ -183,6 +193,8 @@ async function savePassword(): Promise<void> {
 
     </div>
 
+    <AccessKeysModal :open="keysOpen" @close="keysOpen = false" />
+    <HistoryModal :open="historyOpen" @close="historyOpen = false" />
     <AppModal
       :open="!!editor"
       :title="editor === 'nickname' ? t('profile.nicknameTitle') : t('profile.passwordTitle')"

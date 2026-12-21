@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, Check, Delete, Plus } from '@element-plus/icons-vue'
+import ActionMenu from './ActionMenu.vue'
+import { Clock, ArrowDown, ArrowUp, Check, Delete, Plus } from '@element-plus/icons-vue'
 import type { Todo, TodoItem } from '../api/types'
-import { matchesTask } from '../composables/subtasks'
+import { matchesTask, sourceId } from '../composables/subtasks'
 import { formatSchedule } from '../utils/datetime'
 import { t } from '../i18n'
 
 const props = defineProps<{
   todo: Todo
   busy?: boolean
+  source?: string
   query: string
   addSubtask: (parentId: number, title: string) => Promise<boolean>
 }>()
 const emit = defineEmits<{
+  history: [item: TodoItem]
   toggle: [item: TodoItem]
   edit: [item: TodoItem]
   remove: [item: TodoItem]
@@ -27,10 +30,11 @@ const input = ref<HTMLInputElement>()
 const dragged = ref<number | null>(null)
 const dropTarget = ref<number | null>(null)
 const matches = computed(() => new Set(
-  props.query ? items.value.filter((item) => matchesTask(item, props.query)).map((item) => item.id) : [],
+  items.value.filter(item => (props.query && matchesTask(item, props.query)) ||
+    (props.source && props.source !== 'all' && sourceId(item) === props.source)).map(item => item.id),
 ))
 const searchExpanded = ref<boolean>()
-watch(() => props.query, () => { searchExpanded.value = undefined })
+watch(() => [props.query, props.source], () => { searchExpanded.value = undefined })
 const open = computed(() => matches.value.size ? searchExpanded.value ?? true : expanded.value)
 
 function expand(value: boolean): void {
@@ -104,14 +108,17 @@ function drop(index: number): void {
               type="button" class="name" :class="{ done: item.completed }" :disabled="busy || !todo.can_edit"
               @click="emit('edit', item)"
             >{{ item.title }}</button>
+            <span v-if="item.created_by?.type === 'access_key'" class="source-name">
+              {{ t('history.badge', { name: item.created_by.name }) }}
+            </span>
             <p v-if="item.description">{{ item.description }}</p>
             <div v-if="item.tags.length || item.scheduled_start_at" class="meta">
               <span v-for="tag in item.tags" :key="tag"># {{ tag }}</span>
               <span v-if="item.scheduled_start_at">{{ formatSchedule(item.scheduled_start_at, item.scheduled_end_at) }}</span>
             </div>
           </div>
-          <div v-if="todo.can_edit" class="controls">
-            <template v-if="items.length > 1">
+          <div class="controls">
+            <template v-if="todo.can_edit && items.length > 1">
               <button class="icon-btn" :disabled="busy || !index" :title="t('subtasks.up')" @click="move(index, index - 1)">
                 <ArrowUp class="icon" />
               </button>
@@ -119,9 +126,14 @@ function drop(index: number): void {
                 <ArrowDown class="icon" />
               </button>
             </template>
-            <button class="icon-btn icon-btn-danger" :disabled="busy" :title="t('todoCard.delete')" @click="emit('remove', item)">
-              <Delete class="icon" />
-            </button>
+            <ActionMenu :name="item.title" :disabled="busy">
+              <button type="button" role="menuitem" @click="emit('history', item)">
+                <Clock class="icon" />{{ t('history.title') }}
+              </button>
+              <button v-if="todo.can_edit" type="button" role="menuitem" class="danger" @click="emit('remove', item)">
+                <Delete class="icon" />{{ t('todoCard.delete') }}
+              </button>
+            </ActionMenu>
           </div>
         </li>
       </ul>
@@ -140,6 +152,7 @@ function drop(index: number): void {
 </template>
 
 <style scoped>
+.source-name { display: block; color: var(--primary); font-size: 12px; overflow-wrap: anywhere; }
 .subtasks { grid-column: 2 / -1; min-width: 0; }
 .subtask-toggle, .subtask, form, .controls, .meta { display: flex; align-items: center; }
 .subtask-toggle, .name { background: transparent; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; }

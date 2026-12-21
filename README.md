@@ -171,6 +171,15 @@ The TODO owner can always work with their own TODO. A TODO without a category is
 | `PATCH` | `/api/v1/todos/{id}` | Owner or category `edit` permission |
 | `DELETE` | `/api/v1/todos/{id}` | Owner or category `edit` permission |
 
+### Personal access keys and task activity
+
+In Profile → Access keys, issue a separate key per agent. Copy the secret once and keep it in the client's secret store. Use `Authorization: Bearer <key>` over HTTPS. `GET /api/v1/auth/whoami` shows the authenticated actor and key policy. Keys cannot manage accounts, keys, history or category permissions.
+
+- Session-only `/api/v1/access-keys` supports GET and POST. Use PUT or DELETE on `/{id}` and POST on `/{id}/pause`, `/resume`, `/rotate` or `/revoke`. Rotation preserves the ID and expiry. Revocation is permanent.
+- Permissions are `todos:read/create/update/complete/move/delete` (one action per string) and `categories:read`. A create-only key gets just the new ID. Reading existing tasks is required for edits and adding subtasks.
+- `category_ids: null` includes all accessible categories, including future ones. An empty array includes none. Private and shared tasks require separate opt-ins. The default write scope is `created_by_self`. Other options are `owned` and `all`. Account permissions still apply.
+- In Profile → Activity log or on a task, view actions by your account and changes to tasks you own. `GET /api/v1/todo-history` accepts `history_id`, `before` (event ID) and `limit`. Event data includes task titles, changed values and actor snapshots, retained after deletion. Earlier tasks have unknown provenance. Use a key name suitable for display to collaborators.
+
 ### Subtasks
 
 `POST /api/v1/todos` accepts an optional `parent_id`. Supply the signed-in user's ID even when
@@ -190,7 +199,7 @@ state. Only one level is supported.
 
 ### Create a TODO
 
-A new TODO must include the authenticated user's ID:
+Login sessions must include the authenticated user's ID. Access keys may omit it.
 
 ```json
 {

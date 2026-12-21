@@ -32,3 +32,17 @@ def test_initialize_database_adds_refresh_token_column_to_legacy_databases(tmp_p
             )
         )
     legacy_engine.dispose()
+
+
+def test_legacy_todo_keeps_unknown_actor_after_repeated_startup(tmp_path: Path):
+    engine = create_engine(f"sqlite:///{(tmp_path / 'legacy-todo.db').as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT)"))
+        conn.execute(text("INSERT INTO todos (title) VALUES ('old')"))
+    initialize_database(engine)
+    initialize_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT title, created_by, updated_by, history_id FROM todos")).one() == (
+            "old", None, None, None
+        )
+    engine.dispose()

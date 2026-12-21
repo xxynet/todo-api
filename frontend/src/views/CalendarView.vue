@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { TodoItem } from '../api/types'
 import { ArrowLeft, ArrowRight, ArrowDown, ArrowUp, Plus, Refresh } from '@element-plus/icons-vue'
+import HistoryModal from '../components/HistoryModal.vue'
 import TodoCard from '../components/TodoCard.vue'
 import TodoFormModal from '../components/TodoFormModal.vue'
 import { useTodos } from '../composables/useTodos'
@@ -12,6 +14,7 @@ const {
   categories, todos, loading, formOpen, editingTodo, busyIds, refreshAll,
   openCreate, openEdit, onSaved, toggleCompleted, addSubtask, reorder, removeTodo,
 } = useTodos()
+const historyItem = ref<TodoItem>()
 const { locale } = useI18n()
 const selected = ref(new Date())
 const today = ref(formatDate(selected.value))
@@ -132,13 +135,14 @@ onUnmounted(() => window.clearInterval(timer))
             <TodoCard
               v-for="todo in items" :key="todo.id" :todo="todo" :busy="busyIds.has(todo.id)"
               :style="{ '--tone': color(todo.category_id) }" query="" :add-subtask="addSubtask"
-              @toggle="toggleCompleted" @edit="openEdit" @remove="removeTodo" @reorder="reorder(todo.id, $event)"
+              @history="historyItem = $event" @toggle="toggleCompleted" @edit="openEdit" @remove="removeTodo" @reorder="reorder(todo.id, $event)"
             />
           </ul>
           <button class="btn btn-primary add" @click="openCreate"><Plus class="icon" />{{ t('todos.create') }}</button>
         </template>
       </section>
     </div>
+    <HistoryModal :open="!!historyItem" :item="historyItem" @close="historyItem = undefined" />
     <TodoFormModal
       :open="formOpen" :todo="editingTodo" :categories="categories" :initial-start="inbox ? '' : key + 'T09:00'"
       @close="formOpen = false" @saved="onSaved"
