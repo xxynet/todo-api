@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import type { TodoItem } from '../api/types'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { matchesTask, sourceId } from '../composables/subtasks'
 import { useTodos } from '../composables/useTodos'
 import { parseApiDate } from '../utils/datetime'
@@ -12,6 +12,7 @@ import TodoCard from '../components/TodoCard.vue'
 import TodoFormModal from '../components/TodoFormModal.vue'
 import AppSelect, { type AppSelectOption } from '../components/AppSelect.vue'
 import {
+  Close,
   Plus,
   Refresh,
   Search,
@@ -38,6 +39,7 @@ const sortOptions = computed<AppSelectOption<SortKey>[]>(() => [
 ])
 
 const route = useRoute()
+const router = useRouter()
 const {
   categories, todos, loading, formOpen, editingTodo, busyIds, refreshAll,
   openCreate, openEdit, onSaved, toggleCompleted, addSubtask, reorder, removeTodo,
@@ -45,7 +47,35 @@ const {
 
 const statusFilter = ref<StatusFilter>('all')
 const sortKey = ref<SortKey>('created_desc')
-const categoryFilter = ref<number | 'all'>('all')
+const selectedCategory = computed(() => categories.value.find(item => item.id === Number(route.query.category)))
+const categoryFilter = computed<number | 'all'>({
+  get: () => selectedCategory.value?.id ?? 'all',
+  set: category => {
+    void router.replace({ query: { ...route.query, category: category === 'all' ? undefined : String(category) } })
+  },
+})
+const selectedTags = ref<string[]>([])
+const tagsByTodo = computed(() => new Map(todos.value.map(todo => [
+  todo.id, new Set([todo, ...todo.subtasks].flatMap(item => item.tags)),
+])))
+const tags = computed(() => {
+  const names = new Set<string>()
+  for (const group of tagsByTodo.value.values()) {
+    for (const tag of group) names.add(tag)
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, locale.value))
+})
+
+function toggleTag(tag: string) {
+  selectedTags.value = selectedTags.value.includes(tag)
+    ? selectedTags.value.filter(name => name !== tag)
+    : [...selectedTags.value, tag]
+}
+
+watch(tags, names => {
+  const remaining = selectedTags.value.filter(tag => names.includes(tag))
+  if (remaining.length !== selectedTags.value.length) selectedTags.value = remaining
+})
 const searchQuery = ref('')
 
 const page = ref(1)
@@ -69,11 +99,12 @@ watch(sources, options => {
 
 const query = computed(() => searchQuery.value.trim().toLocaleLowerCase())
 
-/** 依据分类、状态、关键词与排序得到当前应展示的待办 */
+/** 依据分类、标签、状态、关键词与排序得到当前应展示的待办 */
 const visibleTodos = computed(() => {
   const filtered = todos.value.filter((todo) => {
     if (source.value !== 'all' && ![todo, ...todo.subtasks].some(item => sourceId(item) === source.value)) return false
     if (categoryFilter.value !== 'all' && todo.category_id !== categoryFilter.value) return false
+    if (!selectedTags.value.every(tag => tagsByTodo.value.get(todo.id)?.has(tag))) return false
     if (statusFilter.value === 'active' && todo.completed) return false
     if (statusFilter.value === 'done' && !todo.completed) return false
     return !query.value || matchesTask(todo, query.value)
@@ -117,7 +148,7 @@ const pageButtons = computed(() => {
   return pages
 })
 
-watch([source, statusFilter, categoryFilter, sortKey, searchQuery], () => {
+watch([source, statusFilter, categoryFilter, selectedTags, sortKey, searchQuery], () => {
   page.value = 1
 })
 
@@ -125,51 +156,51 @@ watch(maxPage, (value) => {
   if (page.value > value) page.value = value
 })
 
-onMounted(() => {
-  const queryCategory = Number(route.query.category)
-  if (Number.isInteger(queryCategory) && queryCategory > 0) {
-    categoryFilter.value = queryCategory
-  }
-  void refreshAll()
-})
-
-watch(categories, (items) => {
-  if (categoryFilter.value !== 'all' && !items.some(item => item.id === categoryFilter.value)) {
-    categoryFilter.value = 'all'
-  }
-})
+onMounted(() => { void refreshAll() })
 </script>
 
 <template>
   <div class="page todos-page">
     <aside class="todos-sidebar">
-      <h2 class="sidebar-title">{{ t('todos.categories') }}</h2>
-      <nav class="sidebar-nav">
-        <button
-          type="button"
-          class="sidebar-item"
-          :class="{ active: categoryFilter === 'all' }"
-          @click="categoryFilter = 'all'"
-        >
-          <Tickets class="icon sidebar-icon" />
-          {{ t('todos.allTodos') }}
-        </button>
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          type="button"
-          class="sidebar-item"
-          :class="{ active: categoryFilter === category.id }"
-          @click="categoryFilter = category.id"
-        >
-          <Folder class="icon sidebar-icon" />
-          {{ category.name }}
-        </button>
-        <p v-if="!loading && categories.length === 0" class="sidebar-empty muted">
-          {{ t('todos.categoriesEmpty') }}
-        </p>
-      </nav>
-      <p class="sidebar-hint muted">{{ t('todos.categoriesHint') }}</p>
+      <section class="sidebar-panel">
+        <h2 class="sidebar-title">{{ t('todos.categories') }}</h2>
+        <nav class="sidebar-nav">
+          <button
+            type="button"
+            class="sidebar-item"
+            :class="{ active: categoryFilter === 'all' }"
+            @click="categoryFilter = 'all'"
+          >
+            <Tickets class="icon sidebar-icon" />
+            {{ t('todos.allTodos') }}
+          </button>
+          <button
+            v-for="category in categories"
+            :key="category.id"
+            type="button"
+            class="sidebar-item"
+            :class="{ active: categoryFilter === category.id }"
+            @click="categoryFilter = category.id"
+          >
+            <Folder class="icon sidebar-icon" />
+            {{ category.name }}
+          </button>
+          <p v-if="!loading && categories.length === 0" class="sidebar-empty muted">
+            {{ t('todos.categoriesEmpty') }}
+          </p>
+        </nav>
+        <p class="sidebar-hint muted">{{ t('todos.categoriesHint') }}</p>
+      </section>
+      <section v-if="tags.length" class="sidebar-panel">
+        <h2 class="sidebar-title">{{ t('history.tags') }}</h2>
+        <div class="filter-chips">
+          <button v-for="tag in tags" :key="tag" type="button" class="chip"
+            :class="selectedTags.includes(tag) ? 'chip-category' : 'chip-tag'"
+            :aria-pressed="selectedTags.includes(tag)" @click="toggleTag(tag)">
+            # {{ tag }}
+          </button>
+        </div>
+      </section>
     </aside>
 
     <section class="todos-main">
@@ -213,6 +244,18 @@ watch(categories, (items) => {
         </button>
       </div>
 
+      <div v-if="selectedCategory || selectedTags.length" class="filter-chips active-filters">
+        <button v-if="selectedCategory" type="button" class="chip chip-category"
+          :aria-label="t('todos.removeCategoryFilter', { name: selectedCategory.name })"
+          @click="categoryFilter = 'all'">
+          <Folder class="icon" /> {{ selectedCategory.name }} <Close class="icon" />
+        </button>
+        <button v-for="tag in selectedTags" :key="tag" type="button" class="chip chip-tag"
+          :aria-label="t('todos.removeTagFilter', { name: tag })" @click="toggleTag(tag)">
+          # {{ tag }} <Close class="icon" />
+        </button>
+      </div>
+
       <div v-if="loading" class="empty-state">
         <span class="spinner spinner-lg"></span>
         <p class="muted">{{ t('common.loading') }}</p>
@@ -236,7 +279,7 @@ watch(categories, (items) => {
           :key="todo.id"
           :todo="todo"
           :busy="busyIds.has(todo.id)"
-          :query="query" :source="source" @history="historyItem = $event"
+          :query="query" :source="source" :selected-tags="selectedTags" @history="historyItem = $event"
           :add-subtask="addSubtask"
           @toggle="toggleCompleted"
           @edit="openEdit"

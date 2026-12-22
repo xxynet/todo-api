@@ -161,6 +161,8 @@ export const zhCN = {
   'todos.title': '待办',
   'todos.count': '共 {count} 条匹配的待办',
   'todos.create': '新建待办',
+  'todos.removeCategoryFilter': '取消分类筛选 {name}',
+  'todos.removeTagFilter': '取消标签筛选 {name}',
   'todos.categories': '分类',
   'todos.allTodos': '全部待办',
   'todos.categoriesEmpty': '暂无可访问的分类',
