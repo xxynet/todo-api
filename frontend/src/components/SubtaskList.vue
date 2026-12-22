@@ -40,8 +40,8 @@ watch(() => [props.query, props.source, props.selectedTags], () => { searchExpan
 const open = computed(() => matches.value.size ? searchExpanded.value ?? true : expanded.value)
 
 function expand(value: boolean): void {
+  expanded.value = value
   if (matches.value.size) searchExpanded.value = value
-  else expanded.value = value
 }
 
 async function startAdding(): Promise<void> {

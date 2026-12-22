@@ -12,6 +12,7 @@ import { confirmDialog } from '../composables/confirm'
 export function useTodos() {
   const session = useSession()
 
+  const categoriesLoaded = ref(false)
   const categories = ref<Category[]>([])
   const todos = ref<Todo[]>([])
   const loading = ref(false)
@@ -37,6 +38,7 @@ export function useTodos() {
     try {
       const [categoryList, todoList] = await Promise.all([listCategories(), fetchAllTodos()])
       categories.value = categoryList
+      categoriesLoaded.value = true
       todos.value = todoList
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -119,7 +121,7 @@ export function useTodos() {
   }
 
   return {
-    categories, todos, loading, formOpen, editingTodo, busyIds, refreshAll,
+    categories, categoriesLoaded, todos, loading, formOpen, editingTodo, busyIds, refreshAll,
     openCreate, openEdit, onSaved, toggleCompleted, addSubtask, reorder, removeTodo,
   }
 }

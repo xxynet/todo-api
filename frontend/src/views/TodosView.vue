@@ -41,19 +41,27 @@ const sortOptions = computed<AppSelectOption<SortKey>[]>(() => [
 const route = useRoute()
 const router = useRouter()
 const {
-  categories, todos, loading, formOpen, editingTodo, busyIds, refreshAll,
+  categories, categoriesLoaded, todos, loading, formOpen, editingTodo, busyIds, refreshAll,
   openCreate, openEdit, onSaved, toggleCompleted, addSubtask, reorder, removeTodo,
 } = useTodos()
 
 const statusFilter = ref<StatusFilter>('all')
 const sortKey = ref<SortKey>('created_desc')
-const selectedCategory = computed(() => categories.value.find(item => item.id === Number(route.query.category)))
+const selectedCategory = computed(() => {
+  const category = route.query.category
+  if (typeof category !== 'string' || !/^[1-9]\d*$/.test(category)) return
+  return categories.value.find(item => item.id === Number(category))
+})
 const categoryFilter = computed<number | 'all'>({
   get: () => selectedCategory.value?.id ?? 'all',
   set: category => {
-    void router.replace({ query: { ...route.query, category: category === 'all' ? undefined : String(category) } })
+    void router.replace({ hash: route.hash, query: { ...route.query, category: category === 'all' ? undefined : String(category) } })
   },
 })
+watch([categoriesLoaded, categories, () => route.query.category], ([loaded, , category]) => {
+  if (loaded && category !== undefined && !selectedCategory.value) categoryFilter.value = 'all'
+})
+
 const selectedTags = ref<string[]>([])
 const tagsByTodo = computed(() => new Map(todos.value.map(todo => [
   todo.id, new Set([todo, ...todo.subtasks].flatMap(item => item.tags)),

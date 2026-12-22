@@ -35,11 +35,13 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   const auth = useAuth()
   const session = useSession()
 
-  await auth.validateStoredSession()
+  const queryOnly = from.matched.length > 0 && to.path === from.path && to.hash === from.hash
+    && to.fullPath !== from.fullPath
+  if (!queryOnly) await auth.validateStoredSession()
 
   if (to.meta.requiresAuth && !session.isAuthenticated.value) {
     return {
