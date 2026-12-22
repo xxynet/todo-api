@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import ActionMenu from './ActionMenu.vue'
 import { Clock, ArrowDown, ArrowUp, Check, Delete, Plus } from '@element-plus/icons-vue'
 import type { Todo, TodoItem } from '../api/types'
-import { matchesTask, sourceId } from '../composables/subtasks'
+import { matchesTask, sourceId, tagKey } from '../composables/subtasks'
 import { formatSchedule } from '../utils/datetime'
 import { t } from '../i18n'
 
@@ -32,7 +32,7 @@ const dragged = ref<number | null>(null)
 const dropTarget = ref<number | null>(null)
 const matches = computed(() => new Set(
   items.value.filter(item => (props.query && matchesTask(item, props.query)) ||
-    item.tags.some(tag => props.selectedTags?.includes(tag)) ||
+    item.tags.some(tag => props.selectedTags?.includes(tagKey(tag))) ||
     (props.source && props.source !== 'all' && sourceId(item) === props.source)).map(item => item.id),
 ))
 const searchExpanded = ref<boolean>()

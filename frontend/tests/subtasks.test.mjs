@@ -9,11 +9,23 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 })
 after(() => vite.close())
-const { matchesTask, mergeSavedTodo, confirmCompletion } = await vite.ssrLoadModule('/src/composables/subtasks.ts')
+const { buildTagIndex, tagKey, matchesTask, mergeSavedTodo, confirmCompletion } = await vite.ssrLoadModule('/src/composables/subtasks.ts')
 const { settleConfirm, useConfirmState } = await vite.ssrLoadModule('/src/composables/confirm.ts')
 
 const root = { id: 1, parent_id: null, user_id: 'alice', title: 'Ship', category: { name: 'Work' }, tags: [] }
 const child = { ...root, id: 2, parent_id: 1, title: 'Review', tags: ['Backend'], description: 'Check API' }
+
+test('tag filters group case variants across cards and children and keep the first label', () => {
+  const first = { ...root, tags: ['WORK'], subtasks: [{ ...child, tags: ['Work', 'API'] }] }
+  const second = { ...root, id: 3, subtasks: [{ ...child, tags: ['work'] }] }
+  const { labels, byTodo } = buildTagIndex([first, second])
+  assert.deepEqual([...labels], [['work', 'WORK'], ['api', 'API']])
+  assert.deepEqual(byTodo.get(1), new Set(['work', 'api']))
+  assert.deepEqual(byTodo.get(3), new Set(['work']))
+  const selected = tagKey('WoRk')
+  assert.equal(tagKey(first.subtasks[0].tags[0]), selected)
+  assert.equal(buildTagIndex([second]).labels.get(selected), 'work')
+})
 
 test('search identifies only actual child matches for automatic expansion', () => {
   for (const term of ['review', 'backend', 'api']) assert.ok(matchesTask(child, term))

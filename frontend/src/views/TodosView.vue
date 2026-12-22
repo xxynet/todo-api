@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import type { TodoItem } from '../api/types'
 import { useRoute, useRouter } from 'vue-router'
-import { matchesTask, sourceId } from '../composables/subtasks'
+import { buildTagIndex, matchesTask, sourceId } from '../composables/subtasks'
 import { useTodos } from '../composables/useTodos'
 import { parseApiDate } from '../utils/datetime'
 import { t, useI18n } from '../i18n'
@@ -63,16 +63,8 @@ watch([categoriesLoaded, categories, () => route.query.category], ([loaded, , ca
 })
 
 const selectedTags = ref<string[]>([])
-const tagsByTodo = computed(() => new Map(todos.value.map(todo => [
-  todo.id, new Set([todo, ...todo.subtasks].flatMap(item => item.tags)),
-])))
-const tags = computed(() => {
-  const names = new Set<string>()
-  for (const group of tagsByTodo.value.values()) {
-    for (const tag of group) names.add(tag)
-  }
-  return [...names].sort((a, b) => a.localeCompare(b, locale.value))
-})
+const tagIndex = computed(() => buildTagIndex(todos.value))
+const tags = computed(() => [...tagIndex.value.labels].sort(([, a], [, b]) => a.localeCompare(b, locale.value)))
 
 function toggleTag(tag: string) {
   selectedTags.value = selectedTags.value.includes(tag)
@@ -80,8 +72,8 @@ function toggleTag(tag: string) {
     : [...selectedTags.value, tag]
 }
 
-watch(tags, names => {
-  const remaining = selectedTags.value.filter(tag => names.includes(tag))
+watch(tagIndex, ({ labels }) => {
+  const remaining = selectedTags.value.filter(tag => labels.has(tag))
   if (remaining.length !== selectedTags.value.length) selectedTags.value = remaining
 })
 const searchQuery = ref('')
@@ -112,7 +104,7 @@ const visibleTodos = computed(() => {
   const filtered = todos.value.filter((todo) => {
     if (source.value !== 'all' && ![todo, ...todo.subtasks].some(item => sourceId(item) === source.value)) return false
     if (categoryFilter.value !== 'all' && todo.category_id !== categoryFilter.value) return false
-    if (!selectedTags.value.every(tag => tagsByTodo.value.get(todo.id)?.has(tag))) return false
+    if (!selectedTags.value.every(tag => tagIndex.value.byTodo.get(todo.id)?.has(tag))) return false
     if (statusFilter.value === 'active' && todo.completed) return false
     if (statusFilter.value === 'done' && !todo.completed) return false
     return !query.value || matchesTask(todo, query.value)
@@ -202,10 +194,10 @@ onMounted(() => { void refreshAll() })
       <section v-if="tags.length" class="sidebar-panel">
         <h2 class="sidebar-title">{{ t('history.tags') }}</h2>
         <div class="filter-chips">
-          <button v-for="tag in tags" :key="tag" type="button" class="chip"
+          <button v-for="[tag, label] in tags" :key="tag" type="button" class="chip"
             :class="selectedTags.includes(tag) ? 'chip-category' : 'chip-tag'"
             :aria-pressed="selectedTags.includes(tag)" @click="toggleTag(tag)">
-            # {{ tag }}
+            # {{ label }}
           </button>
         </div>
       </section>
@@ -259,8 +251,8 @@ onMounted(() => { void refreshAll() })
           <Folder class="icon" /> {{ selectedCategory.name }} <Close class="icon" />
         </button>
         <button v-for="tag in selectedTags" :key="tag" type="button" class="chip chip-tag"
-          :aria-label="t('todos.removeTagFilter', { name: tag })" @click="toggleTag(tag)">
-          # {{ tag }} <Close class="icon" />
+          :aria-label="t('todos.removeTagFilter', { name: tagIndex.labels.get(tag) ?? tag })" @click="toggleTag(tag)">
+          # {{ tagIndex.labels.get(tag) }} <Close class="icon" />
         </button>
       </div>
 
