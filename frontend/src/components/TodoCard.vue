@@ -10,6 +10,7 @@ import { Key, Clock, Check, EditPen, Delete, AlarmClock, Folder, User, Plus } fr
 
 const props = defineProps<{
   todo: Todo
+  selectedTags?: string[]
   source?: string
   query: string
   addSubtask: (parentId: number, title: string) => Promise<boolean>
@@ -95,7 +96,7 @@ const checkLabel = computed(() =>
     </div>
     <SubtaskList
       @history="emit('history', $event)"
-      :source="source" ref="list" :todo="todo" :busy="busy" :query="query" :add-subtask="addSubtask"
+      :source="source" :selected-tags="selectedTags" ref="list" :todo="todo" :busy="busy" :query="query" :add-subtask="addSubtask"
       @toggle="emit('toggle', $event)" @edit="emit('edit', $event)"
       @remove="emit('remove', $event)" @reorder="emit('reorder', $event)"
     />

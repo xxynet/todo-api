@@ -3,13 +3,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import ActionMenu from './ActionMenu.vue'
 import { Clock, ArrowDown, ArrowUp, Check, Delete, Plus } from '@element-plus/icons-vue'
 import type { Todo, TodoItem } from '../api/types'
-import { matchesTask, sourceId } from '../composables/subtasks'
+import { matchesTask, sourceId, tagKey } from '../composables/subtasks'
 import { formatSchedule } from '../utils/datetime'
 import { t } from '../i18n'
 
 const props = defineProps<{
   todo: Todo
   busy?: boolean
+  selectedTags?: string[]
   source?: string
   query: string
   addSubtask: (parentId: number, title: string) => Promise<boolean>
@@ -31,15 +32,16 @@ const dragged = ref<number | null>(null)
 const dropTarget = ref<number | null>(null)
 const matches = computed(() => new Set(
   items.value.filter(item => (props.query && matchesTask(item, props.query)) ||
+    item.tags.some(tag => props.selectedTags?.includes(tagKey(tag))) ||
     (props.source && props.source !== 'all' && sourceId(item) === props.source)).map(item => item.id),
 ))
 const searchExpanded = ref<boolean>()
-watch(() => [props.query, props.source], () => { searchExpanded.value = undefined })
+watch(() => [props.query, props.source, props.selectedTags], () => { searchExpanded.value = undefined })
 const open = computed(() => matches.value.size ? searchExpanded.value ?? true : expanded.value)
 
 function expand(value: boolean): void {
+  expanded.value = value
   if (matches.value.size) searchExpanded.value = value
-  else expanded.value = value
 }
 
 async function startAdding(): Promise<void> {

@@ -807,6 +807,37 @@ a {
 .todos-sidebar {
   position: sticky;
   top: 84px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-chips .chip {
+  cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
+}
+
+.filter-chips .chip:hover {
+  border-color: var(--primary);
+}
+
+.active-filters {
+  margin-bottom: 16px;
+}
+
+.sidebar-panel {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1971,6 +2002,14 @@ a {
 
   .todos-sidebar {
     position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .sidebar-panel .filter-chips {
+    max-height: min(30dvh, 12rem);
+    overflow-y: auto;
+    padding: 3px;
   }
 
   .sidebar-nav {

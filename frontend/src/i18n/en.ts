@@ -163,6 +163,8 @@ export const en: typeof zhCN = {
   'todos.title': 'Todos',
   'todos.count': '{count} matching todos',
   'todos.create': 'New todo',
+  'todos.removeCategoryFilter': 'Remove category filter {name}',
+  'todos.removeTagFilter': 'Remove tag filter {name}',
   'todos.categories': 'Categories',
   'todos.allTodos': 'All todos',
   'todos.categoriesEmpty': 'No categories available',
