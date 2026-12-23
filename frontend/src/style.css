@@ -812,6 +812,7 @@ a {
   min-width: 0;
   max-height: calc(100dvh - 100px);
   overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .filter-chips {
@@ -2009,6 +2010,7 @@ a {
   .sidebar-panel .filter-chips {
     max-height: min(30dvh, 12rem);
     overflow-y: auto;
+    scrollbar-width: none;
     padding: 3px;
   }
 
