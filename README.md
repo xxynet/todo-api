@@ -188,6 +188,10 @@ POST accepts `images` with up to four base64 data URLs (PNG, JPEG or WebP, up to
 
 Image uploads are decoded into files under `data/images/` relative to the server working directory. The `todo_image_files` table stores only IDs, the generated filename, MIME type and byte size. Back up and restore the database and image directory together. The Compose data mount includes both.
 
+### Scheduling
+
+Leave both timestamps unset for an unscheduled task. Set only `scheduled_start_at` for a single point in time, or set both `scheduled_start_at` and `scheduled_end_at` for a time range. To change a range to a point, PATCH `scheduled_end_at` to `null`. Clear both fields to remove the schedule.
+
 ### TODO queries and batch writes
 
 `GET /api/v1/todos?completed=false&tags=work&tags=urgent&sort_by=scheduled_end_at&order=asc&limit=10`
