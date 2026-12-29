@@ -46,7 +46,27 @@ const form = reactive({
   endAt: '',
 })
 
+const modes = ['none', 'point', 'range'] as const
+const mode = ref<(typeof modes)[number]>('none')
+const startLabel = computed(() => mode.value === 'point' ? t('todoForm.point') : t('todoForm.startLabel'))
+
+function localTime(value?: string | null) {
+  const date = parseApiDate(value)
+  return date ? formatDateTimeLocal(date) : ''
+}
+
+// Keep seconds and the original UTC offset when the picker minute hasn't changed.
+function pickerTime(value: string, original?: string | null) {
+  return original && value === localTime(original) ? original : toIsoDateTime(value)
+}
+
+const schedule = computed(() => ({
+  scheduled_start_at: mode.value === 'none' ? null : pickerTime(form.startAt, props.todo?.scheduled_start_at),
+  scheduled_end_at: mode.value === 'range' ? pickerTime(form.endAt, props.todo?.scheduled_end_at) : null,
+}))
+
 const errors = reactive({ title: '', schedule: '' })
+watch([mode, schedule], () => { errors.schedule = '' })
 const formError = ref('')
 const submitting = ref(false)
 const images = ref<(number | string)[]>([])
@@ -98,12 +118,9 @@ function resetForm(): void {
   form.description = todo?.description ?? ''
   form.categoryId = todo?.category_id != null ? String(todo.category_id) : 'none'
   form.tags = todo ? [...todo.tags] : []
-  form.startAt = todo?.scheduled_start_at
-    ? formatDateTimeLocal(parseApiDate(todo.scheduled_start_at) ?? new Date())
-    : todo ? '' : props.initialStart ?? ''
-  form.endAt = todo?.scheduled_end_at
-    ? formatDateTimeLocal(parseApiDate(todo.scheduled_end_at) ?? new Date())
-    : ''
+  form.startAt = todo ? localTime(todo.scheduled_start_at) : props.initialStart ?? ''
+  form.endAt = localTime(todo?.scheduled_end_at)
+  mode.value = form.endAt ? 'range' : form.startAt ? 'point' : 'none'
   errors.title = ''
   errors.schedule = ''
   formError.value = ''
@@ -119,12 +136,13 @@ function validate(): boolean {
   } else if (title.length > 200) {
     errors.title = t('todoForm.error.titleLong')
   }
-  if (form.endAt && !form.startAt) {
-    errors.schedule = t('todoForm.error.endNeedsStart')
-  } else if (form.startAt && form.endAt) {
-    const start = new Date(form.startAt).getTime()
-    const end = new Date(form.endAt).getTime()
-    if (end < start) errors.schedule = t('todoForm.error.endBeforeStart')
+  const start = parseApiDate(schedule.value.scheduled_start_at)
+  const end = parseApiDate(schedule.value.scheduled_end_at)
+  if (mode.value === 'point' && !start) {
+    errors.schedule = t('todoForm.error.pointRequired')
+  } else if (mode.value === 'range') {
+    if (!start || !end) errors.schedule = t('todoForm.error.rangeRequired')
+    else if (end < start) errors.schedule = t('todoForm.error.endBeforeStart')
   }
   return !errors.title && !errors.schedule
 }
@@ -164,8 +182,7 @@ async function createNew(): Promise<Todo> {
     description: form.description.trim() || null,
     category_id: form.categoryId === 'none' ? null : Number(form.categoryId),
     tags: [...form.tags],
-    scheduled_start_at: toIsoDateTime(form.startAt),
-    scheduled_end_at: toIsoDateTime(form.endAt),
+    ...schedule.value,
   })
 }
 
@@ -188,12 +205,8 @@ async function patchExisting(): Promise<Todo | null> {
 
   if (!sameTags(form.tags, original.tags)) changes.tags = [...form.tags]
 
-  const startIso = toIsoDateTime(form.startAt)
-  const endIso = toIsoDateTime(form.endAt)
-  // 同时提交起止时间，避免后端将 UTC 时间与 SQLite 读出的无时区时间混合比较。
-  if (!sameInstant(startIso, original.scheduled_start_at) || !sameInstant(endIso, original.scheduled_end_at)) {
-    changes.scheduled_start_at = startIso
-    changes.scheduled_end_at = endIso
+  for (const key of ['scheduled_start_at', 'scheduled_end_at'] as const) {
+    if (!sameInstant(schedule.value[key], original[key])) changes[key] = schedule.value[key]
   }
 
   if (Object.keys(changes).length === 0) return null
@@ -273,17 +286,27 @@ async function patchExisting(): Promise<Todo | null> {
         <TagInput v-model="form.tags" :placeholder="t('todoForm.tagsPlaceholder')" />
       </div>
 
-      <div class="form-row">
-        <div class="field">
-          <label for="todo-start">{{ t('todoForm.startLabel') }}</label>
-          <DateTimePicker id="todo-start" v-model="form.startAt" :label="t('todoForm.startLabel')" />
+      <div class="field">
+        <label id="schedule-label">{{ t('todoForm.schedule') }}</label>
+        <div class="segmented schedule-modes" role="group" aria-labelledby="schedule-label">
+          <button v-for="option in modes" :key="option" type="button"
+            :class="{ active: mode === option }" :aria-pressed="mode === option"
+            :disabled="submitting" @click="mode = option">
+            {{ t(`todoForm.${option}`) }}
+          </button>
         </div>
+      </div>
+      <div v-if="mode !== 'none'" :class="{ 'form-row': mode === 'range' }">
         <div class="field">
+          <label for="todo-start">{{ startLabel }}</label>
+          <DateTimePicker id="todo-start" v-model="form.startAt" :label="startLabel" />
+        </div>
+        <div v-if="mode === 'range'" class="field">
           <label for="todo-end">{{ t('todoForm.endLabel') }}</label>
           <DateTimePicker id="todo-end" v-model="form.endAt" :initial="form.startAt" :label="t('todoForm.endLabel')" />
         </div>
       </div>
-      <p v-if="errors.schedule" class="field-error">{{ errors.schedule }}</p>
+      <p v-if="errors.schedule" role="alert" class="field-error">{{ errors.schedule }}</p>
 
       <footer class="form-actions">
         <button type="button" class="btn" :disabled="submitting" @click="emit('close')">
@@ -299,6 +322,9 @@ async function patchExisting(): Promise<Todo | null> {
 </template>
 
 <style scoped>
+.schedule-modes button { flex: 1; padding: 8px 4px; }
+.schedule-modes button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.schedule-modes button:disabled { opacity: .55; cursor: wait; }
 .image-picker { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 #image-limits { font-size: 12px; color: var(--text-secondary); }
 .attachments { display: flex; flex-wrap: wrap; gap: 10px; }

@@ -247,6 +247,35 @@ def test_todo_collaboration_permissions(client: TestClient) -> None:
     assert client.get(f"/api/v1/todos/{todo['id']}", headers=credentials(client, viewer["id"])).status_code == 404
 
 
+def test_switch_schedule_modes(client: TestClient) -> None:
+    user = register_user(client)
+    headers = credentials(client, user["id"])
+    point = client.post(
+        "/api/v1/todos", headers=headers,
+        json={"user_id": user["id"], "title": "Night shift", "scheduled_start_at": "2026-09-08T23:30:15Z"},
+    ).json()
+    assert point["scheduled_end_at"] is None
+    url = f"/api/v1/todos/{point['id']}"
+    end = {"scheduled_end_at": "2026-09-09T01:00:00Z"}
+    period = client.patch(url, headers=headers, json=end).json()
+    assert period["scheduled_start_at"] == point["scheduled_start_at"]
+    assert period["scheduled_end_at"].startswith("2026-09-09T01:00:00")
+    invalid = {"scheduled_start_at": "2026-09-09T02:00:00Z"}
+    assert client.patch(url, headers=headers, json=invalid).status_code == 422
+
+    def next_day_ids():
+        response = client.get("/api/v1/todos", headers=headers, params={"range_from": "2026-09-09T00:00:00Z"})
+        return [item["id"] for item in response.json()]
+
+    assert next_day_ids() == [point["id"]]
+    restored = client.patch(url, headers=headers, json={"scheduled_end_at": None}).json()
+    assert restored["scheduled_start_at"] == point["scheduled_start_at"]
+    assert restored["scheduled_end_at"] is None
+    assert next_day_ids() == []
+    cleared = client.patch(url, headers=headers, json={"scheduled_start_at": None}).json()
+    assert cleared["scheduled_start_at"] is cleared["scheduled_end_at"] is None
+
+
 def test_time_and_invalid_values(client: TestClient) -> None:
     user = register_user(client)
     time_point = client.post(

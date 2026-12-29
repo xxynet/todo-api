@@ -75,7 +75,7 @@ export function formatSchedule(
     start.getFullYear() === end.getFullYear() &&
     start.getMonth() === end.getMonth() &&
     start.getDate() === end.getDate()
-  if (end === null) return t('time.startsAt', { time: `${dayLabel(start)} ${timeLabel(start)}` })
+  if (end === null) return `${dayLabel(start)} ${timeLabel(start)}`
   if (sameDay) return `${dayLabel(start)} ${timeLabel(start)} ~ ${timeLabel(end)}`
   return `${dayLabel(start)} ${timeLabel(start)} ~ ${dayLabel(end)} ${timeLabel(end)}`
 }
