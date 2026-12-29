@@ -1,23 +1,44 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, Picture } from '@element-plus/icons-vue'
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { TodoItem } from '../api/types'
 import { t } from '../i18n'
 import TodoImage from './TodoImage.vue'
 import { markdown } from './markdown'
 
-defineProps<{ item: TodoItem }>()
+const props = defineProps<{ item: TodoItem }>()
 const expanded = ref(false)
+const excerpt = ref<HTMLElement | null>(null)
+const clipped = ref(false)
+
+// The collapsed preview is raw text. Keep formatted content accessible even when it fits.
+const hasFormatting = computed(() =>
+  markdown.parse(props.item.description ?? '', {}).some(token =>
+    !['paragraph_open', 'paragraph_close', 'inline'].includes(token.type) ||
+    token.children?.some(child => child.type !== 'text' && child.type !== 'softbreak'),
+  ),
+)
+
+watch([excerpt, () => props.item.description], ([element], _, onCleanup) => {
+  if (!element) return
+  const measure = () => {
+    clipped.value = element.scrollHeight > element.clientHeight
+  }
+  measure()
+  const observer = new ResizeObserver(measure)
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 </script>
 
 <template>
   <div v-if="item.description || item.image_ids.length" class="todo-description">
-    <div v-if="!expanded && item.description" class="excerpt">{{ item.description }}</div>
+    <div v-if="!expanded && item.description" ref="excerpt" class="excerpt">{{ item.description }}</div>
     <template v-if="expanded">
       <div v-if="item.description" class="markdown" v-html="markdown.render(item.description)" />
       <TodoImage v-for="id in item.image_ids" :key="id" :todo-id="item.id" :image="id" />
     </template>
-    <button class="btn btn-sm btn-soft toggle" type="button" :aria-expanded="expanded" @click.stop="expanded = !expanded">
+    <button v-if="expanded || item.image_ids.length || clipped || hasFormatting" class="btn btn-sm btn-soft toggle" type="button" :aria-expanded="expanded" @click.stop="expanded = !expanded">
       <component :is="expanded ? ArrowUp : ArrowDown" class="icon" aria-hidden="true" />
       {{ t(expanded ? 'todo.collapse' : 'todo.expand') }}
       <span v-if="item.image_ids.length" class="count">
