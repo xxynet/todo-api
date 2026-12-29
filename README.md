@@ -180,6 +180,12 @@ In Profile → Access keys, issue a separate key per agent. Copy the secret once
 - `category_ids: null` includes all accessible categories, including future ones. An empty array includes none. Private and shared tasks require separate opt-ins. The default write scope is `created_by_self`. Other options are `owned` and `all`. Account permissions still apply.
 - In Profile → Activity log or on a task, view actions by your account and changes to tasks you own. `GET /api/v1/todo-history` accepts `history_id`, `before` (event ID) and `limit`. Event data includes task titles, changed values and actor snapshots, retained after deletion. Earlier tasks have unknown provenance. Use a key name suitable for display to collaborators.
 
+### Descriptions and attachments
+
+The list shows up to three lines of plain description text. Expand a task to render Markdown and load attachments. Raw HTML is disabled.
+
+POST accepts `images` with up to four base64 data URLs (PNG, JPEG or WebP, 2 MiB each). Responses include `image_ids`. GET `/api/v1/todos/{todo_id}/images/{image_id}` returns a JSON data URL with the same read permissions as the task. PATCH accepts existing IDs to retain and data URLs to append. Omit `images` to keep all attachments or send `[]` to remove all.
+
 ### TODO queries and batch writes
 
 `GET /api/v1/todos?completed=false&tags=work&tags=urgent&sort_by=scheduled_end_at&order=asc&limit=10`

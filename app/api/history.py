@@ -19,7 +19,7 @@ def state(todo: Todo) -> dict:
         "title": todo.title, "description": todo.description, "completed": todo.completed,
         "category_id": todo.category_id, "tags": todo.tag_names, "sort_order": todo.sort_order,
         "scheduled_start_at": todo.scheduled_start_at, "scheduled_end_at": todo.scheduled_end_at,
-        "parent_id": todo.parent_id,
+        "parent_id": todo.parent_id, "image_ids": todo.image_ids,
     })
 
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TodoDescription from './TodoDescription.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import ActionMenu from './ActionMenu.vue'
 import { Clock, ArrowDown, ArrowUp, Check, Delete, Plus } from '@element-plus/icons-vue'
@@ -113,7 +114,7 @@ function drop(index: number): void {
             <span v-if="item.created_by?.type === 'access_key'" class="source-name">
               {{ t('history.badge', { name: item.created_by.name }) }}
             </span>
-            <p v-if="item.description">{{ item.description }}</p>
+            <TodoDescription :item="item" />
             <div v-if="item.tags.length || item.scheduled_start_at" class="meta">
               <span v-for="tag in item.tags" :key="tag"># {{ tag }}</span>
               <span v-if="item.scheduled_start_at">{{ formatSchedule(item.scheduled_start_at, item.scheduled_end_at) }}</span>

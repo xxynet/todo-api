@@ -143,8 +143,25 @@ class Todo(Base):
     tags: Mapped[list[Tag]] = relationship(secondary=todo_tags, back_populates="todos", order_by="Tag.name")
 
     @property
+    def image_ids(self) -> list[int]:
+        return [image.id for image in self.images]
+
+    images: Mapped[list["TodoImage"]] = relationship(
+        order_by="TodoImage.id", cascade="all, delete-orphan", passive_deletes=True, lazy="selectin"
+    )
+
+    @property
     def tag_names(self) -> list[str]:
         return sorted(tag.name for tag in self.tags)
+
+
+class TodoImage(Base):
+    __tablename__ = "todo_images"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    todo_id: Mapped[int] = mapped_column(ForeignKey("todos.id", ondelete="CASCADE"), index=True)
+    data_url: Mapped[str] = mapped_column(Text, deferred=True)
 
 
 class AccessKey(Base):

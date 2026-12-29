@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload, with_expression, with_loader_criteria
 
+from app.models import TodoImage
 from app.access import Actor, CurrentActor
 from app.api.history import record, record_changes, state
 from app.api.categories import get_category_or_404, require_category_editor
@@ -114,7 +115,8 @@ def insert_todo(payload: TodoCreate, actor: Actor, db: Session) -> Todo:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="TODO user_id must match the authenticated user",
         )
-    todo_data = payload.model_dump()
+    todo_data = payload.model_dump(exclude={"images"})
+    todo_data["images"] = [TodoImage(data_url=data) for data in payload.images]
     todo_data["user_id"] = current_user.id
     if payload.parent_id is not None:
         parent = get_editable_todo_or_404(payload.parent_id, actor, db)
@@ -196,6 +198,15 @@ def get_todo(todo_id: int, actor: CurrentActor, db: DbSession) -> Todo:
     return get_viewable_todo_or_404(todo_id, actor, db)
 
 
+@router.get("/{todo_id}/images/{image_id}")
+def get_image(todo_id: int, image_id: int, actor: CurrentActor, db: DbSession) -> str:
+    todo = get_todo(todo_id, actor, db)
+    for image in todo.images:
+        if image.id == image_id:
+            return image.data_url
+    raise HTTPException(404, "Image not found")
+
+
 @router.patch("/{todo_id}", response_model=TodoRead)
 def update_todo(todo_id: int, payload: TodoUpdate, actor: CurrentActor, db: DbSession) -> Todo:
     apply_update(todo_id, payload, actor, db)
@@ -254,6 +265,14 @@ def apply_update(todo_id: int, payload: TodoUpdate, actor: Actor, db: Session) -
             require_category_editor(changes["category_id"], current_user, db)
         for child in todo.subtasks:
             child.category_id = changes["category_id"]
+    if "images" in changes:
+        images = changes.pop("images")
+        keep = [value for value in images if isinstance(value, int)]
+        retained = [image for image in todo.images if image.id in keep]
+        if len(retained) != len(keep):
+            raise HTTPException(422, "Unknown or duplicate image ID")
+        todo.images = retained + [TodoImage(data_url=data) for data in images if isinstance(data, str)]
+        db.flush()  # Assign IDs before recording the change.
     if "tags" in changes:
         todo.tags = get_or_create_tags(changes.pop("tags") or [], db)
 

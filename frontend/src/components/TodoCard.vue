@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TodoDescription from './TodoDescription.vue'
 import { computed, ref } from 'vue'
 import type { Todo, TodoItem } from '../api/types'
 import ActionMenu from './ActionMenu.vue'
@@ -57,7 +58,7 @@ const checkLabel = computed(() =>
         <span v-if="overdue" class="chip chip-overdue">{{ t('todoCard.overdue') }}</span>
       </div>
 
-      <p v-if="todo.description" class="todo-description">{{ todo.description }}</p>
+      <TodoDescription :item="todo" />
 
       <div class="todo-meta">
         <span v-if="todo.category" class="chip chip-category">

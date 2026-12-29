@@ -266,3 +266,33 @@ def test_time_and_invalid_values(client: TestClient) -> None:
     assert client.post(
         "/api/v1/todos", headers=credentials(client, user["id"]), json={"user_id": user["id"], "title": "Bad tag", "tags": [" "]}
     ).status_code == 422
+
+
+def test_todo_images(client: TestClient):
+    admin = admin_credentials(client)
+    register_user(client)
+    other = credentials(client, "caleb")
+    png = (
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0l"
+        "EQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    )
+    path = "/api/v1/todos"
+    payload = {"user_id": "admin", "title": "Photo", "description": "**bold**"}
+    for invalid in [["data:image/svg+xml;base64,AAAA"], ["data:image/png;base64,AAAA"], [png] * 5]:
+        assert client.post(path, headers=admin, json={**payload, "images": invalid}).status_code == 422
+
+    response = client.post(path, headers=admin, json={**payload, "images": [png]})
+    assert response.status_code == 201
+    todo = response.json()
+    assert todo["description"] == "**bold**" and png not in response.text
+    image_id, = todo["image_ids"]
+    task = f"{path}/{todo['id']}"
+    image = f"{task}/images/{image_id}"
+    assert client.get(image, headers=other).status_code == 404
+    assert client.get(image, headers=admin).json() == png
+    assert client.patch(task, headers=admin, json={"title": "New"}).json()["image_ids"] == [image_id]
+    assert client.patch(task, headers=admin, json={"images": [image_id + 1]}).status_code == 422
+    updated = client.patch(task, headers=admin, json={"images": [image_id, png]}).json()
+    assert len(updated["image_ids"]) == 2 and updated["image_ids"][0] == image_id
+    assert client.patch(task, headers=admin, json={"images": []}).json()["image_ids"] == []
+    assert client.get(image, headers=admin).status_code == 404

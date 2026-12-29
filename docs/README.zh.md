@@ -180,6 +180,12 @@ TODO 的原始创建者始终可以操作自己的 TODO。没有分类的 TODO �
 - `category_ids: null` 代表所有可访问分类，包括未来新增分类，空数组代表不含任何分类。未分类私人待办和他人共享的待办分别授权。修改范围默认仅此密钥创建（`created_by_self`），另可选本人拥有（`owned`）或全部可访问（`all`），始终受账号权限限制。
 - 在「个人中心 → 操作记录」或单条待办查看本人执行的操作和本人拥有的待办变更。`GET /api/v1/todo-history` 支持 `history_id`、`before`（事件 ID）和 `limit`。删除后仍保留待办标题、变更前后的字段值及操作者快照。旧待办的创建来源未知。密钥名称会展示给协作者，请勿在名称中包含机密信息。
 
+### 描述与图片附件
+
+列表默认显示最多三行纯文本描述。展开待办后渲染 Markdown 并加载附件。原始 HTML 已禁用。
+
+创建待办时，`images` 可传入最多 4 个 Base64 数据 URL（PNG、JPEG 或 WebP，每张最多 2 MiB）。响应包含 `image_ids`。通过 `GET /api/v1/todos/{todo_id}/images/{image_id}` 获取 JSON 字符串形式的数据 URL，读取权限与待办一致。PATCH 时在 `images` 中传入要保留的图片 ID 和要追加的数据 URL，省略该字段保留全部图片，传入 `[]` 清空图片。
+
 ### 查询和批量操作
 
 `GET /api/v1/todos?completed=false&tags=work&tags=urgent&sort_by=scheduled_end_at&order=asc&limit=10`

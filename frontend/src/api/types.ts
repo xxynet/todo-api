@@ -65,6 +65,7 @@ export interface TodoItem {
   sort_order: number
   user_id: string
   title: string
+  image_ids: number[]
   description: string | null
   completed: boolean
   category_id: number | null
@@ -82,6 +83,7 @@ export interface Todo extends TodoItem {
 }
 
 export interface TodoCreatePayload {
+  images?: string[]
   parent_id?: number
   user_id: string
   title: string
@@ -94,6 +96,7 @@ export interface TodoCreatePayload {
 }
 
 export interface TodoUpdatePayload {
+  images?: (number | string)[]
   complete_subtasks?: boolean
   subtask_ids?: number[]
   title?: string
