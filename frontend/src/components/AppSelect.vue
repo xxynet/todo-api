@@ -164,15 +164,24 @@ function onOutsideMousedown(event: MouseEvent): void {
   }
 }
 
+// Keyboard navigation also scrolls ancestors via scrollIntoView.
+function onOutsideWheel(event: WheelEvent): void {
+  if (panelRef.value && event.target instanceof Node && !panelRef.value.contains(event.target)) {
+    closePanel(false)
+  }
+}
+
 function installOutsideHandler(): void {
   if (outsideHandlerInstalled) return
   window.addEventListener('mousedown', onOutsideMousedown, true)
+  window.addEventListener('wheel', onOutsideWheel, { capture: true, passive: true })
   outsideHandlerInstalled = true
 }
 
 function uninstallOutsideHandler(): void {
   if (!outsideHandlerInstalled) return
   window.removeEventListener('mousedown', onOutsideMousedown, true)
+  window.removeEventListener('wheel', onOutsideWheel, true)
   outsideHandlerInstalled = false
 }
 
