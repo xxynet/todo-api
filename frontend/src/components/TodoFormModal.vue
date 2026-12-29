@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import type { Category, Todo, TodoItem, TodoUpdatePayload } from '../api/types'
 import DateTimePicker from './DateTimePicker.vue'
 import { ApiError, getErrorMessage } from '../api/client'
@@ -28,6 +28,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: []; saved: [todo: Todo] }>()
 
+const formId = useId()
+const formElement = ref<HTMLFormElement>()
 const session = useSession()
 const isEdit = computed(() => props.todo !== null)
 const isSubtask = computed(() => props.todo?.parent_id != null)
@@ -68,6 +70,9 @@ const schedule = computed(() => ({
 const errors = reactive({ title: '', schedule: '' })
 watch([mode, schedule], () => { errors.schedule = '' })
 const formError = ref('')
+watch(formError, (message) => {
+  if (message) formElement.value?.querySelector('.form-banner')?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 const submitting = ref(false)
 const images = ref<(number | string)[]>([])
 const reading = ref(false)
@@ -153,7 +158,14 @@ function sameTags(a: string[], b: string[]): boolean {
 }
 
 async function submit(): Promise<void> {
-  if (reading.value || submitting.value || !validate()) return
+  if (reading.value || submitting.value) return
+  if (!validate()) {
+    await nextTick()
+    const error = formElement.value?.querySelector('.field-error')
+    const target = error?.closest('.field') ?? error
+    target?.scrollIntoView({ block: 'nearest' })
+    return
+  }
   submitting.value = true
   formError.value = ''
   try {
@@ -216,7 +228,7 @@ async function patchExisting(): Promise<Todo | null> {
 
 <template>
   <AppModal :open="open" :title="isSubtask ? t('subtasks.edit') : isEdit ? t('todoForm.editTitle') : t('todoForm.createTitle')" width="600px" @close="!submitting && emit('close')">
-    <form class="form" novalidate @submit.prevent="submit">
+    <form :id="formId" ref="formElement" class="form" novalidate @submit.prevent="submit">
       <div v-if="formError" class="form-banner banner-error">{{ formError }}</div>
 
       <div class="field">
@@ -307,17 +319,18 @@ async function patchExisting(): Promise<Todo | null> {
         </div>
       </div>
       <p v-if="errors.schedule" role="alert" class="field-error">{{ errors.schedule }}</p>
-
-      <footer class="form-actions">
+    </form>
+    <template #footer>
+      <div class="form-actions">
         <button type="button" class="btn" :disabled="submitting" @click="emit('close')">
           {{ t('common.cancel') }}
         </button>
-        <button type="submit" class="btn btn-primary" :disabled="reading || submitting">
+        <button :form="formId" type="submit" class="btn btn-primary" :disabled="reading || submitting">
           <span v-if="submitting" class="spinner"></span>
           {{ submitting ? t('common.saving') : isEdit ? t('todoForm.saveChanges') : t('todoForm.createSubmit') }}
         </button>
-      </footer>
-    </form>
+      </div>
+    </template>
   </AppModal>
 </template>
 

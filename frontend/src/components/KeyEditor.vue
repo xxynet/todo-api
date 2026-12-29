@@ -88,7 +88,6 @@ section { display: grid; gap: 6px; font-size: 14px; min-width: 0; }
 .choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 4px 10px; }
 @media (max-width: 600px), (max-height: 840px) {
   :global(.modal-overlay:has(.key-editor)) { padding: 12px; }
-  :global(.modal-card:has(.key-editor)) { overflow: auto; max-height: calc(100dvh - 24px); }
   :global(.modal-body:has(.key-editor)) { padding: 16px 16px 0; }
   .form-actions {
     position: sticky; bottom: 0; z-index: 2; margin: 0 -16px;

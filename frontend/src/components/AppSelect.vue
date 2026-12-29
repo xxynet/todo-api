@@ -50,8 +50,14 @@ async function openPanel(): Promise<void> {
   const rect = rootRef.value?.getBoundingClientRect()
   if (rect) {
     const panelHeight = panelRef.value?.offsetHeight ?? 0
-    const spaceBelow = window.innerHeight - rect.bottom
-    dropUp.value = panelHeight > spaceBelow && rect.top > panelHeight
+    const bounds = rootRef.value?.closest('.modal-body, dialog')?.getBoundingClientRect()
+    const below = (bounds?.bottom ?? window.innerHeight) - rect.bottom - 6
+    const above = rect.top - (bounds?.top ?? 0) - 6
+    dropUp.value = panelHeight > below && above > below
+    const available = Math.max(above, below)
+    if (bounds && panelRef.value && panelHeight > available) {
+      panelRef.value.style.maxHeight = available + 'px'
+    }
   }
   scrollHighlightedIntoView()
 }
@@ -59,6 +65,7 @@ async function openPanel(): Promise<void> {
 function closePanel(refocus = true): void {
   if (!open.value) return
   open.value = false
+  panelRef.value?.style.removeProperty('max-height')
   typeaheadBuffer.value = ''
   uninstallOutsideHandler()
   if (refocus) triggerRef.value?.focus()
@@ -157,15 +164,24 @@ function onOutsideMousedown(event: MouseEvent): void {
   }
 }
 
+// Keyboard navigation also scrolls ancestors via scrollIntoView.
+function onOutsideWheel(event: WheelEvent): void {
+  if (panelRef.value && event.target instanceof Node && !panelRef.value.contains(event.target)) {
+    closePanel(false)
+  }
+}
+
 function installOutsideHandler(): void {
   if (outsideHandlerInstalled) return
   window.addEventListener('mousedown', onOutsideMousedown, true)
+  window.addEventListener('wheel', onOutsideWheel, { capture: true, passive: true })
   outsideHandlerInstalled = true
 }
 
 function uninstallOutsideHandler(): void {
   if (!outsideHandlerInstalled) return
   window.removeEventListener('mousedown', onOutsideMousedown, true)
+  window.removeEventListener('wheel', onOutsideWheel, true)
   outsideHandlerInstalled = false
 }
 

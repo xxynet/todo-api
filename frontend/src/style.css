@@ -1479,23 +1479,36 @@ a {
 }
 
 /* ============ 弹窗 ============ */
+html:has(body > .modal-overlay),
+body:has(> .modal-overlay) {
+  overflow: hidden;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
   background: var(--overlay);
   backdrop-filter: blur(3px);
-  overflow-y: auto;
-  padding: 40px 16px;
+  height: 100dvh;
+  overflow: clip;
+  overscroll-behavior: contain;
+  padding: min(40px, 4dvh) 16px;
 }
 
 .modal-overlay-center {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
 }
 
 .modal-card {
   width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
   background: var(--surface);
   border-radius: 14px;
   box-shadow: var(--shadow-md);
@@ -1514,10 +1527,12 @@ a {
 }
 
 .modal-header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 22px 0;
+  padding: 18px 22px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .modal-header h3 {
@@ -1547,8 +1562,19 @@ a {
   color: var(--text);
 }
 
+.modal-footer {
+  flex: none;
+  padding: 14px 22px;
+  border-top: 1px solid var(--border);
+}
+
+.modal-footer .form-actions { margin-top: 0; }
+
 .modal-body {
-  padding: 18px 22px 22px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 22px 22px;
 }
 
 /* 确认对话框 */
@@ -1567,6 +1593,8 @@ a {
 }
 
 .confirm-message {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin-top: 8px;
   color: var(--text-secondary);
   font-size: 13.5px;

@@ -114,20 +114,6 @@ function display(field: Field, value: unknown) {
 </template>
 
 <style scoped>
-:global(.modal-overlay:has(.history)) {
-  padding-block: min(40px, 5dvh);
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-}
-:global(.modal-card:has(.history)) {
-  max-height: 100%;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
-}
-:global(.modal-body:has(.history)) {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 .history { overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; }
 .task { font-size: 18px; }
 h3 { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--border); font-weight: 500; }
