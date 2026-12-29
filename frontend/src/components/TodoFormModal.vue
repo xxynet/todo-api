@@ -74,24 +74,26 @@ async function addImages(event: Event) {
       reader.onerror = () => reject(reader.error)
       reader.readAsDataURL(file)
     })))
-    draft.push(...urls)
+    if (draft === images.value) draft.push(...urls)
   } catch (error) {
-    formError.value = getErrorMessage(error)
+    if (draft === images.value) formError.value = getErrorMessage(error)
   } finally {
-    reading.value = false
+    if (draft === images.value) reading.value = false
   }
 }
 
 watch(
   () => props.open,
   (open) => {
+    // A new array invalidates pending FileReader callbacks from the previous form.
+    images.value = open ? [...(props.todo?.image_ids ?? [])] : []
+    reading.value = false
     if (open) resetForm()
   },
 )
 
 function resetForm(): void {
   const todo = props.todo
-  images.value = [...(todo?.image_ids ?? [])]
   form.title = todo?.title ?? ''
   form.description = todo?.description ?? ''
   form.categoryId = todo?.category_id != null ? String(todo.category_id) : 'none'

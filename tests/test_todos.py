@@ -271,8 +271,10 @@ def test_time_and_invalid_values(client: TestClient) -> None:
 def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
     import base64
 
+    from datetime import datetime
+
     from app import todo_images
-    from app.models import TodoImage
+    from app.models import Todo, TodoImage
 
     directory = tmp_path / "data" / "images"
     monkeypatch.setattr(todo_images, "IMAGE_DIR", directory)
@@ -314,9 +316,23 @@ def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
     assert client.get(image, headers=admin).content == raw
     assert client.patch(task, headers=admin, json={"title": "New"}).json()["image_ids"] == [image_id]
     assert client.patch(task, headers=admin, json={"images": [image_id + 1]}).status_code == 422
+    # Backdate each edit so the assertions don't depend on database clock precision.
+    def backdate_task():
+        with test_db() as db:
+            db.get(Todo, todo["id"]).updated_at = datetime(2000, 1, 1)
+            db.commit()
+        return client.get(task, headers=admin).json()["updated_at"]
+
+    before = backdate_task()
+    unchanged = client.patch(task, headers=admin, json={"images": [image_id]}).json()
+    assert unchanged["updated_at"] == before
     updated = client.patch(task, headers=admin, json={"images": [image_id, png]}).json()
+    assert updated["updated_at"] > before
     assert len(updated["image_ids"]) == 2 and updated["image_ids"][0] == image_id
-    assert client.patch(task, headers=admin, json={"images": []}).json()["image_ids"] == []
+    before = backdate_task()
+    cleared = client.patch(task, headers=admin, json={"images": []}).json()
+    assert cleared["image_ids"] == []
+    assert cleared["updated_at"] > before
     assert client.get(image, headers=admin).status_code == 404
     assert not list(directory.iterdir())
 

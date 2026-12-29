@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -274,8 +275,12 @@ def apply_update(todo_id: int, payload: TodoUpdate, actor: Actor, db: Session) -
         for image in todo.images:
             if image.id not in keep:
                 remove_image(db, image)
-        todo.images = retained + [store_image(db, data) for data in images if isinstance(data, str)]
-        db.flush()  # Assign IDs before recording the change.
+        added = [store_image(db, data) for data in images if isinstance(data, str)]
+        if added or len(retained) != len(todo.images):
+            todo.images = retained + added
+            # Relationship changes alone do not trigger the todo column's onupdate.
+            todo.updated_at = datetime.now(timezone.utc)
+            db.flush()  # Assign IDs before recording the change.
     if "tags" in changes:
         todo.tags = get_or_create_tags(changes.pop("tags") or [], db)
 
