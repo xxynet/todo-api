@@ -218,7 +218,7 @@ export const zhCN = {
   'todo.expand': '展开',
   'todo.collapse': '收起',
   'todo.addImages': '添加图片',
-  'todo.images': '最多 4 张，支持 JPEG、PNG、WebP，每张不超过 2 MiB',
+  'todo.images': '最多 4 张 JPEG、PNG 或 WebP，每张不超过 2 MiB、1600 万像素（动画按所有帧累计）',
   'todo.removeImage': '移除图片',
   'todo.imageError': '无法读取图片',
   'todoForm.descriptionLabel': '描述（支持 Markdown）',

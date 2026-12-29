@@ -220,7 +220,7 @@ export const en: typeof zhCN = {
   'todo.expand': 'Expand',
   'todo.collapse': 'Collapse',
   'todo.addImages': 'Add images',
-  'todo.images': 'Up to 4 JPEG, PNG or WebP files, 2 MiB each',
+  'todo.images': 'Up to 4 JPEG, PNG or WebP files. Each file is limited to 2 MiB and 16 million pixels across all frames.',
   'todo.removeImage': 'Remove image',
   'todo.imageError': 'Unable to read image',
   'todoForm.descriptionLabel': 'Description (Markdown)',

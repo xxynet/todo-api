@@ -268,6 +268,20 @@ def test_time_and_invalid_values(client: TestClient) -> None:
     ).status_code == 422
 
 
+def image_url(format_name, size=(3, 3), *, animated=False):
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+
+    output = BytesIO()
+    options = {}
+    if animated:
+        options = {"save_all": True, "append_images": [Image.new("RGB", size, "blue")]}
+    Image.new("RGB", size, "red").save(output, format_name, **options)
+    return f"data:image/{format_name.lower()};base64," + base64.b64encode(output.getvalue()).decode()
+
+
 def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
     import base64
 
@@ -281,15 +295,22 @@ def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
     admin = admin_credentials(client)
     register_user(client)
     other = credentials(client, "caleb")
-    png = (
+    png = image_url("PNG")
+    bad_checksum = (
         "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0l"
         "EQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
     )
     path = "/api/v1/todos"
     payload = {"user_id": "admin", "title": "Photo", "description": "**bold**"}
-    for invalid in [["data:image/svg+xml;base64,AAAA"], ["data:image/png;base64,AAAA"], [png] * 5]:
+    for invalid in [
+        ["data:image/svg+xml;base64,AAAA"], ["data:image/png;base64,AAAA"], [png] * 5,
+        ["data:image/png;base64,iVBORw0KGgo="], [bad_checksum], [png[:-4]],
+        [image_url("JPEG")[:-8]], [image_url("WEBP")[:-8]],
+        [png, image_url("PNG", (4001, 4000))],
+    ]:
         assert client.post(path, headers=admin, json={**payload, "images": invalid}).status_code == 422
 
+    assert not list(directory.glob("*"))
     response = client.post(path, headers=admin, json={**payload, "images": [png]})
     assert response.status_code == 201
     todo = response.json()
@@ -342,3 +363,28 @@ def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
     assert len(list(directory.iterdir())) == 2
     assert client.delete(task, headers=admin).status_code == 204
     assert not list(directory.iterdir())
+
+
+def test_image_frame_budget(client: TestClient, tmp_path, monkeypatch):
+    from app import todo_images
+
+    directory = tmp_path / "images"
+    monkeypatch.setattr(todo_images, "IMAGE_DIR", directory)
+    monkeypatch.setattr(todo_images, "MAX_IMAGE_PIXELS", 18)
+    headers = admin_credentials(client)
+    payload = {
+        "user_id": "admin", "title": "Images",
+        "images": [image_url("JPEG"), image_url("WEBP", animated=True), image_url("PNG", animated=True)],
+    }
+    response = client.post("/api/v1/todos", headers=headers, json=payload)
+    assert response.status_code == 201
+    todo = response.json()
+    path = f"/api/v1/todos/{todo['id']}"
+    files = set(directory.iterdir())
+    assert len(files) == 3
+    for fmt in ("PNG", "WEBP"):
+        # Each 4x3 frame fits on its own, but two frames exceed the budget.
+        change = {"images": [image_url(fmt, (4, 3), animated=True)]}
+        assert client.patch(path, headers=headers, json=change).status_code == 422
+    assert set(directory.iterdir()) == files
+    assert client.get(path, headers=headers).json()["image_ids"] == todo["image_ids"]

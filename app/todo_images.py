@@ -1,15 +1,21 @@
 import base64
 import logging
+import struct
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, Response
+from PIL import Image
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.models import TodoImage
 
 
+MAX_IMAGE_PIXELS = 16_000_000
+# Pillow stops checking PNG checksums at IEND, before reading its CRC.
+PNG_END = bytes.fromhex("00000000 49454e44 ae426082")
 IMAGE_DIR = Path("data/images")
 EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 logger = logging.getLogger(__name__)
@@ -38,10 +44,32 @@ def _discard_uncommitted_files(db: Session, transaction) -> None:
         _cleanup(db.info.pop("new_images", []))
 
 
+def _validate_image(data: bytes, media_type: str) -> None:
+    # Decode in the synchronous route, outside FastAPI's event-loop body validation.
+    if media_type == "image/png" and not data.endswith(PNG_END):
+        raise HTTPException(422, "Missing or damaged PNG end chunk")
+    formats = (media_type.split("/")[1].upper(),)
+    try:
+        with Image.open(BytesIO(data), formats=formats) as image:
+            frames = getattr(image, "n_frames", 1)
+            if image.width * image.height * frames > MAX_IMAGE_PIXELS:
+                raise HTTPException(422, "Image exceeds 16 million pixels across all frames")
+            image.verify()  # Check container integrity, including PNG chunk checksums.
+
+        # verify() consumes the stream and does not decode the pixel data.
+        with Image.open(BytesIO(data), formats=formats) as image:
+            for index in range(frames):
+                image.seek(index)
+                image.load()
+    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError, EOFError, OverflowError, struct.error) as exc:
+        raise HTTPException(422, "Invalid or damaged image") from exc
+
+
 def store_image(db: Session, data_url: str) -> TodoImage:
     header, encoded = data_url.split(",", 1)
     media_type = header.removeprefix("data:").removesuffix(";base64")
     data = base64.b64decode(encoded, validate=True)
+    _validate_image(data, media_type)
     filename = uuid4().hex + EXTENSIONS[media_type]
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     path = IMAGE_DIR / filename
