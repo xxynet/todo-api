@@ -14,7 +14,7 @@ import {
 } from '../utils/datetime'
 import { t } from '../i18n'
 import AppModal from './AppModal.vue'
-import { Picture } from '@element-plus/icons-vue'
+import { Close, Picture } from '@element-plus/icons-vue'
 import TodoImage from './TodoImage.vue'
 import TagInput from './TagInput.vue'
 import AppSelect, { type AppSelectOption } from './AppSelect.vue'
@@ -240,10 +240,16 @@ async function patchExisting(): Promise<Todo | null> {
           <span id="image-limits">{{ t('todo.images') }}</span>
         </div>
         <div v-if="images.length" class="attachments">
-          <div v-for="(image, index) in images" :key="index">
+          <div v-for="(image, index) in images" :key="index" class="thumbnail">
             <TodoImage :todo-id="todo?.id" :image="image" />
-            <button class="btn" type="button" :disabled="submitting" @click="images.splice(index, 1)">
-              {{ t('todo.removeImage') }}
+            <button
+              class="remove-image"
+              type="button"
+              :aria-label="t('todo.removeImage')"
+              :disabled="submitting"
+              @click="images.splice(index, 1)"
+            >
+              <Close class="icon" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -293,6 +299,47 @@ async function patchExisting(): Promise<Todo | null> {
 <style scoped>
 .image-picker { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 #image-limits { font-size: 12px; color: var(--text-secondary); }
-.attachments { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
-.attachments :deep(img) { height: 96px; width: 100%; object-fit: contain; }
+.attachments { display: flex; flex-wrap: wrap; gap: 10px; }
+.thumbnail {
+  position: relative;
+  width: 112px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.thumbnail :deep(img) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: contain;
+}
+.remove-image {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(15 23 42 / 75%);
+  color: white;
+  cursor: pointer;
+  transition: opacity .15s, background .15s;
+}
+.remove-image:hover { background: var(--danger); }
+.remove-image:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .thumbnail:not(:hover):not(:focus-within) .remove-image {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (any-pointer: coarse) {
+  .remove-image { width: 32px; height: 32px; }
+}
 </style>

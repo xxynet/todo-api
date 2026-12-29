@@ -24,6 +24,7 @@ type QueryValue = string | number | boolean | null | undefined
 type QueryParams = Record<string, QueryValue>
 
 interface RequestOptions {
+  responseType?: 'blob'
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: QueryParams
   body?: unknown
@@ -104,6 +105,12 @@ async function executeRequest<T>(path: string, options: RequestOptions, signal?:
 
   signal?.throwIfAborted()
   if (response.status === 204) return undefined as T
+
+  if (response.ok && options.responseType === 'blob') {
+    const blob = await response.blob()
+    signal?.throwIfAborted()
+    return blob as T
+  }
 
   let payload: unknown = null
   const text = await response.text()

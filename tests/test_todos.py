@@ -268,7 +268,14 @@ def test_time_and_invalid_values(client: TestClient) -> None:
     ).status_code == 422
 
 
-def test_todo_images(client: TestClient):
+def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
+    import base64
+
+    from app import todo_images
+    from app.models import TodoImage
+
+    directory = tmp_path / "data" / "images"
+    monkeypatch.setattr(todo_images, "IMAGE_DIR", directory)
     admin = admin_credentials(client)
     register_user(client)
     other = credentials(client, "caleb")
@@ -289,10 +296,33 @@ def test_todo_images(client: TestClient):
     task = f"{path}/{todo['id']}"
     image = f"{task}/images/{image_id}"
     assert client.get(image, headers=other).status_code == 404
-    assert client.get(image, headers=admin).json() == png
+    raw = base64.b64decode(png.split(",")[1])
+    with test_db() as db:
+        row = db.get(TodoImage, image_id)
+        assert row.media_type == "image/png" and row.size_bytes == len(raw)
+        file = directory / row.filename
+        assert file.suffix == ".png" and file.read_bytes() == raw
+    download = client.get(image, headers=admin)
+    assert download.headers["content-type"] == "image/png" and download.content == raw
+
+    batch = {"items": [
+        {"action": "update", "id": todo["id"], "data": {"images": [png]}},
+        {"action": "update", "id": 999999, "data": {"title": "missing"}},
+    ]}
+    assert client.post(f"{path}/batch", headers=admin, json=batch).status_code == 404
+    assert list(directory.iterdir()) == [file]
+    assert client.get(image, headers=admin).content == raw
     assert client.patch(task, headers=admin, json={"title": "New"}).json()["image_ids"] == [image_id]
     assert client.patch(task, headers=admin, json={"images": [image_id + 1]}).status_code == 422
     updated = client.patch(task, headers=admin, json={"images": [image_id, png]}).json()
     assert len(updated["image_ids"]) == 2 and updated["image_ids"][0] == image_id
     assert client.patch(task, headers=admin, json={"images": []}).json()["image_ids"] == []
     assert client.get(image, headers=admin).status_code == 404
+    assert not list(directory.iterdir())
+
+    child = {**payload, "parent_id": todo["id"], "images": [png]}
+    assert client.post(path, headers=admin, json=child).status_code == 201
+    assert client.patch(task, headers=admin, json={"images": [png]}).status_code == 200
+    assert len(list(directory.iterdir())) == 2
+    assert client.delete(task, headers=admin).status_code == 204
+    assert not list(directory.iterdir())

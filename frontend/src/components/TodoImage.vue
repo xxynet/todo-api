@@ -8,11 +8,21 @@ const src = ref('')
 const error = ref('')
 watch(() => [props.todoId, props.image] as const, async ([id, image], _, cleanup) => {
   let active = true
-  cleanup(() => { active = false })
+  let objectUrl: string | undefined
+  cleanup(() => {
+    active = false
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+  })
   src.value = error.value = ''
   try {
-    const data = typeof image === 'string' ? image : await apiRequest<string>(`/todos/${id}/images/${image}`)
-    if (active) src.value = data
+    if (typeof image === 'string') {
+      src.value = image
+      return
+    }
+    const blob = await apiRequest<Blob>(`/todos/${id}/images/${image}`, { responseType: 'blob' })
+    if (!active) return
+    objectUrl = URL.createObjectURL(blob)
+    src.value = objectUrl
   } catch (e) {
     if (active) error.value = getErrorMessage(e)
   }

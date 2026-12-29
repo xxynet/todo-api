@@ -184,7 +184,9 @@ In Profile → Access keys, issue a separate key per agent. Copy the secret once
 
 The list shows up to three lines of plain description text. Expand a task to render Markdown and load attachments. Raw HTML is disabled.
 
-POST accepts `images` with up to four base64 data URLs (PNG, JPEG or WebP, 2 MiB each). Responses include `image_ids`. GET `/api/v1/todos/{todo_id}/images/{image_id}` returns a JSON data URL with the same read permissions as the task. PATCH accepts existing IDs to retain and data URLs to append. Omit `images` to keep all attachments or send `[]` to remove all.
+POST accepts `images` with up to four base64 data URLs (PNG, JPEG or WebP, 2 MiB each). Responses include `image_ids`. GET `/api/v1/todos/{todo_id}/images/{image_id}` returns raw image bytes (PNG, JPEG or WebP) with the same read permissions as the task. PATCH accepts existing IDs to retain and data URLs to append. Omit `images` to keep all attachments or send `[]` to remove all.
+
+Image uploads are decoded into files under `data/images/` relative to the server working directory. The `todo_image_files` table stores only IDs, the generated filename, MIME type and byte size. Back up and restore the database and image directory together. The Compose data mount includes both.
 
 ### TODO queries and batch writes
 

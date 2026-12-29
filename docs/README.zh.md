@@ -184,7 +184,9 @@ TODO 的原始创建者始终可以操作自己的 TODO。没有分类的 TODO �
 
 列表默认显示最多三行纯文本描述。展开待办后渲染 Markdown 并加载附件。原始 HTML 已禁用。
 
-创建待办时，`images` 可传入最多 4 个 Base64 数据 URL（PNG、JPEG 或 WebP，每张最多 2 MiB）。响应包含 `image_ids`。通过 `GET /api/v1/todos/{todo_id}/images/{image_id}` 获取 JSON 字符串形式的数据 URL，读取权限与待办一致。PATCH 时在 `images` 中传入要保留的图片 ID 和要追加的数据 URL，省略该字段保留全部图片，传入 `[]` 清空图片。
+创建待办时，`images` 可传入最多 4 个 Base64 数据 URL（PNG、JPEG 或 WebP，每张最多 2 MiB）。响应包含 `image_ids`。通过 `GET /api/v1/todos/{todo_id}/images/{image_id}` 获取原始图片二进制数据，读取权限与待办一致。PATCH 时在 `images` 中传入要保留的图片 ID 和要追加的数据 URL，省略该字段保留全部图片，传入 `[]` 清空图片。
+
+服务端将上传内容解码为原图文件，保存在工作目录下的 `data/images/`。`todo_image_files` 表仅登记图片 ID、待办 ID、生成的文件名、MIME 类型和字节数。备份和恢复时应同时包含数据库和图片目录。Compose 默认挂载的目录已包含两者。
 
 ### 查询和批量操作
 

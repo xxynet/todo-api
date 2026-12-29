@@ -156,12 +156,14 @@ class Todo(Base):
 
 
 class TodoImage(Base):
-    __tablename__ = "todo_images"
+    __tablename__ = "todo_image_files"
     __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     todo_id: Mapped[int] = mapped_column(ForeignKey("todos.id", ondelete="CASCADE"), index=True)
-    data_url: Mapped[str] = mapped_column(Text, deferred=True)
+    filename: Mapped[str] = mapped_column(String(40), unique=True)
+    media_type: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int]
 
 
 class AccessKey(Base):
