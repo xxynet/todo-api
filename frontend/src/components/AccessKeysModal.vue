@@ -61,7 +61,7 @@ watch(() => props.open, open => {
 watch([title, () => props.open, busy], async () => {
   await nextTick()
   if (!panel.value || busy.value) return
-  panel.value.closest('.modal-overlay')?.scrollTo(0, 0)
+  panel.value.closest('.modal-body')?.scrollTo(0, 0)
   panel.value.querySelector<HTMLElement>('input, button:not(:disabled)')?.focus()
 })
 

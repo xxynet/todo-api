@@ -1,0 +1,1 @@
+- Keep modals within the viewport, lock background scrolling, and scroll only the modal body so the header and actions stay visible.

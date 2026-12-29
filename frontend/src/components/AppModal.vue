@@ -36,17 +36,15 @@ watch(
   (open) => {
     if (open) {
       window.addEventListener('keydown', onKeydown)
-      document.body.style.overflow = 'hidden'
     } else {
       window.removeEventListener('keydown', onKeydown)
-      document.body.style.overflow = ''
     }
   },
+  { immediate: true },
 )
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
-  document.body.style.overflow = ''
 })
 </script>
 
@@ -67,6 +65,9 @@ onBeforeUnmount(() => {
         <div class="modal-body">
           <slot />
         </div>
+        <footer v-if="$slots.footer" class="modal-footer">
+          <slot name="footer" />
+        </footer>
       </div>
     </div>
   </Teleport>
