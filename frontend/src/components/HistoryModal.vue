@@ -6,7 +6,7 @@ import { formatDateTime } from '../utils/datetime'
 import { t, useI18n } from '../i18n'
 import AppModal from './AppModal.vue'
 
-type Field = 'title' | 'completed' | 'description' | 'tags' | 'category_id' | 'scheduled_start_at' | 'scheduled_end_at' | 'sort_order'
+type Field = 'title' | 'completed' | 'image_ids' | 'description' | 'tags' | 'category_id' | 'scheduled_start_at' | 'scheduled_end_at' | 'sort_order'
 interface Event {
   id: number
   title: string

@@ -14,6 +14,8 @@ import {
 } from '../utils/datetime'
 import { t } from '../i18n'
 import AppModal from './AppModal.vue'
+import { Close, Picture } from '@element-plus/icons-vue'
+import TodoImage from './TodoImage.vue'
 import TagInput from './TagInput.vue'
 import AppSelect, { type AppSelectOption } from './AppSelect.vue'
 
@@ -47,10 +49,45 @@ const form = reactive({
 const errors = reactive({ title: '', schedule: '' })
 const formError = ref('')
 const submitting = ref(false)
+const images = ref<(number | string)[]>([])
+const reading = ref(false)
+const imagePicker = ref<HTMLInputElement>()
+const uploadDisabled = computed(() => reading.value || submitting.value || images.value.length >= 4)
+
+async function addImages(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  formError.value = ''
+  if (images.value.length + files.length > 4 || files.some(file =>
+    !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024
+  )) {
+    formError.value = t('todo.images')
+    return
+  }
+  const draft = images.value
+  reading.value = true
+  try {
+    const urls = await Promise.all(files.map(file => new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(file)
+    })))
+    if (draft === images.value) draft.push(...urls)
+  } catch (error) {
+    if (draft === images.value) formError.value = getErrorMessage(error)
+  } finally {
+    if (draft === images.value) reading.value = false
+  }
+}
 
 watch(
   () => props.open,
   (open) => {
+    // A new array invalidates pending FileReader callbacks from the previous form.
+    images.value = open ? [...(props.todo?.image_ids ?? [])] : []
+    reading.value = false
     if (open) resetForm()
   },
 )
@@ -98,7 +135,7 @@ function sameTags(a: string[], b: string[]): boolean {
 }
 
 async function submit(): Promise<void> {
-  if (submitting.value || !validate()) return
+  if (reading.value || submitting.value || !validate()) return
   submitting.value = true
   formError.value = ''
   try {
@@ -122,6 +159,7 @@ async function createNew(): Promise<Todo> {
   if (!me) throw new ApiError(0, t('errors.sessionExpired'))
   return createTodo({
     user_id: me.id,
+    images: images.value.filter((image): image is string => typeof image === 'string'),
     title: form.title.trim(),
     description: form.description.trim() || null,
     category_id: form.categoryId === 'none' ? null : Number(form.categoryId),
@@ -134,6 +172,10 @@ async function createNew(): Promise<Todo> {
 async function patchExisting(): Promise<Todo | null> {
   const original = props.todo!
   const changes: TodoUpdatePayload = {}
+  if (images.value.length !== original.image_ids.length ||
+      images.value.some((image, i) => image !== original.image_ids[i])) {
+    changes.images = images.value
+  }
 
   const title = form.title.trim()
   if (title !== original.title) changes.title = title
@@ -187,6 +229,34 @@ async function patchExisting(): Promise<Todo | null> {
         ></textarea>
       </div>
 
+      <div class="field">
+        <input ref="imagePicker" hidden type="file" accept="image/jpeg,image/png,image/webp" multiple
+          :disabled="uploadDisabled" @change="addImages" />
+        <div class="image-picker">
+          <button class="btn btn-soft" type="button" :disabled="uploadDisabled"
+            aria-describedby="image-limits" @click="imagePicker?.click()">
+            <Picture class="icon" aria-hidden="true" />
+            {{ t('todo.addImages') }}
+            <span>{{ images.length }}/4</span>
+          </button>
+          <span id="image-limits">{{ t('todo.images') }}</span>
+        </div>
+        <div v-if="images.length" class="attachments">
+          <div v-for="(image, index) in images" :key="index" class="thumbnail">
+            <TodoImage :todo-id="todo?.id" :image="image" />
+            <button
+              class="remove-image"
+              type="button"
+              :aria-label="t('todo.removeImage')"
+              :disabled="submitting"
+              @click="images.splice(index, 1)"
+            >
+              <Close class="icon" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="!isSubtask" class="field">
         <label>{{ t('todoForm.categoryLabel') }}</label>
         <AppSelect
@@ -219,7 +289,7 @@ async function patchExisting(): Promise<Todo | null> {
         <button type="button" class="btn" :disabled="submitting" @click="emit('close')">
           {{ t('common.cancel') }}
         </button>
-        <button type="submit" class="btn btn-primary" :disabled="submitting">
+        <button type="submit" class="btn btn-primary" :disabled="reading || submitting">
           <span v-if="submitting" class="spinner"></span>
           {{ submitting ? t('common.saving') : isEdit ? t('todoForm.saveChanges') : t('todoForm.createSubmit') }}
         </button>
@@ -227,3 +297,51 @@ async function patchExisting(): Promise<Todo | null> {
     </form>
   </AppModal>
 </template>
+
+<style scoped>
+.image-picker { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+#image-limits { font-size: 12px; color: var(--text-secondary); }
+.attachments { display: flex; flex-wrap: wrap; gap: 10px; }
+.thumbnail {
+  position: relative;
+  width: 112px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.thumbnail :deep(img) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: contain;
+}
+.remove-image {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(15 23 42 / 75%);
+  color: white;
+  cursor: pointer;
+  transition: opacity .15s, background .15s;
+}
+.remove-image:hover { background: var(--danger); }
+.remove-image:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .thumbnail:not(:hover):not(:focus-within) .remove-image {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (any-pointer: coarse) {
+  .remove-image { width: 32px; height: 32px; }
+}
+</style>

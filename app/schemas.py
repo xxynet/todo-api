@@ -1,7 +1,28 @@
+import base64
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def validate_image(value: str) -> str:
+    header, _, data = value.partition(",")
+    signatures = {
+        "data:image/png;base64": b"\x89PNG\r\n\x1a\n",
+        "data:image/jpeg;base64": b"\xff\xd8\xff",
+        "data:image/webp;base64": b"RIFF",
+    }
+    if header not in signatures:
+        raise ValueError("Expected PNG, JPEG or WebP")
+    raw = base64.b64decode(data, validate=True)
+    if len(raw) > 2 * 1024 * 1024 or not raw.startswith(signatures[header]):
+        raise ValueError("Invalid image signature or image exceeds 2 MiB")
+    if header == "data:image/webp;base64" and raw[8:12] != b"WEBP":
+        raise ValueError("Invalid WebP")
+    return value
+
+
+ImageData = Annotated[str, Field(max_length=2796230), AfterValidator(validate_image)]
 
 
 def validate_schedule(start_at: datetime | None, end_at: datetime | None) -> None:
@@ -161,6 +182,7 @@ class TodoCreate(TodoSchedule):
     user_id: str | None = Field(default=None, min_length=1, max_length=50)
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
+    images: list[ImageData] = Field(default_factory=list, max_length=4)
     completed: bool = False
     category_id: int | None = None
     tags: list[str] = Field(default_factory=list, max_length=20)
@@ -182,6 +204,7 @@ class TodoCreate(TodoSchedule):
 
 
 class TodoUpdate(TodoSchedule):
+    images: list[ImageData | Annotated[int, Field(strict=True, gt=0)]] = Field(default_factory=list, max_length=4)
     complete_subtasks: bool = False
     subtask_ids: list[int] | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -230,6 +253,7 @@ class TodoItemRead(BaseModel):
     user_id: str
     title: str
     description: str | None
+    image_ids: list[int]
     completed: bool
     category_id: int | None
     category: CategoryRead | None

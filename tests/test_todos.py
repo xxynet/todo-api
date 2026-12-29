@@ -266,3 +266,125 @@ def test_time_and_invalid_values(client: TestClient) -> None:
     assert client.post(
         "/api/v1/todos", headers=credentials(client, user["id"]), json={"user_id": user["id"], "title": "Bad tag", "tags": [" "]}
     ).status_code == 422
+
+
+def image_url(format_name, size=(3, 3), *, animated=False):
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+
+    output = BytesIO()
+    options = {}
+    if animated:
+        options = {"save_all": True, "append_images": [Image.new("RGB", size, "blue")]}
+    Image.new("RGB", size, "red").save(output, format_name, **options)
+    return f"data:image/{format_name.lower()};base64," + base64.b64encode(output.getvalue()).decode()
+
+
+def test_todo_images(client: TestClient, test_db, tmp_path, monkeypatch):
+    import base64
+
+    from datetime import datetime
+
+    from app import todo_images
+    from app.models import Todo, TodoImage
+
+    directory = tmp_path / "data" / "images"
+    monkeypatch.setattr(todo_images, "IMAGE_DIR", directory)
+    admin = admin_credentials(client)
+    register_user(client)
+    other = credentials(client, "caleb")
+    png = image_url("PNG")
+    bad_checksum = (
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0l"
+        "EQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    )
+    path = "/api/v1/todos"
+    payload = {"user_id": "admin", "title": "Photo", "description": "**bold**"}
+    for invalid in [
+        ["data:image/svg+xml;base64,AAAA"], ["data:image/png;base64,AAAA"], [png] * 5,
+        ["data:image/png;base64,iVBORw0KGgo="], [bad_checksum], [png[:-4]],
+        [image_url("JPEG")[:-8]], [image_url("WEBP")[:-8]],
+        [png, image_url("PNG", (4001, 4000))],
+    ]:
+        assert client.post(path, headers=admin, json={**payload, "images": invalid}).status_code == 422
+
+    assert not list(directory.glob("*"))
+    response = client.post(path, headers=admin, json={**payload, "images": [png]})
+    assert response.status_code == 201
+    todo = response.json()
+    assert todo["description"] == "**bold**" and png not in response.text
+    image_id, = todo["image_ids"]
+    task = f"{path}/{todo['id']}"
+    image = f"{task}/images/{image_id}"
+    assert client.get(image, headers=other).status_code == 404
+    raw = base64.b64decode(png.split(",")[1])
+    with test_db() as db:
+        row = db.get(TodoImage, image_id)
+        assert row.media_type == "image/png" and row.size_bytes == len(raw)
+        file = directory / row.filename
+        assert file.suffix == ".png" and file.read_bytes() == raw
+    download = client.get(image, headers=admin)
+    assert download.headers["content-type"] == "image/png" and download.content == raw
+
+    batch = {"items": [
+        {"action": "update", "id": todo["id"], "data": {"images": [png]}},
+        {"action": "update", "id": 999999, "data": {"title": "missing"}},
+    ]}
+    assert client.post(f"{path}/batch", headers=admin, json=batch).status_code == 404
+    assert list(directory.iterdir()) == [file]
+    assert client.get(image, headers=admin).content == raw
+    assert client.patch(task, headers=admin, json={"title": "New"}).json()["image_ids"] == [image_id]
+    assert client.patch(task, headers=admin, json={"images": [image_id + 1]}).status_code == 422
+    # Backdate each edit so the assertions don't depend on database clock precision.
+    def backdate_task():
+        with test_db() as db:
+            db.get(Todo, todo["id"]).updated_at = datetime(2000, 1, 1)
+            db.commit()
+        return client.get(task, headers=admin).json()["updated_at"]
+
+    before = backdate_task()
+    unchanged = client.patch(task, headers=admin, json={"images": [image_id]}).json()
+    assert unchanged["updated_at"] == before
+    updated = client.patch(task, headers=admin, json={"images": [image_id, png]}).json()
+    assert updated["updated_at"] > before
+    assert len(updated["image_ids"]) == 2 and updated["image_ids"][0] == image_id
+    before = backdate_task()
+    cleared = client.patch(task, headers=admin, json={"images": []}).json()
+    assert cleared["image_ids"] == []
+    assert cleared["updated_at"] > before
+    assert client.get(image, headers=admin).status_code == 404
+    assert not list(directory.iterdir())
+
+    child = {**payload, "parent_id": todo["id"], "images": [png]}
+    assert client.post(path, headers=admin, json=child).status_code == 201
+    assert client.patch(task, headers=admin, json={"images": [png]}).status_code == 200
+    assert len(list(directory.iterdir())) == 2
+    assert client.delete(task, headers=admin).status_code == 204
+    assert not list(directory.iterdir())
+
+
+def test_image_frame_budget(client: TestClient, tmp_path, monkeypatch):
+    from app import todo_images
+
+    directory = tmp_path / "images"
+    monkeypatch.setattr(todo_images, "IMAGE_DIR", directory)
+    monkeypatch.setattr(todo_images, "MAX_IMAGE_PIXELS", 18)
+    headers = admin_credentials(client)
+    payload = {
+        "user_id": "admin", "title": "Images",
+        "images": [image_url("JPEG"), image_url("WEBP", animated=True), image_url("PNG", animated=True)],
+    }
+    response = client.post("/api/v1/todos", headers=headers, json=payload)
+    assert response.status_code == 201
+    todo = response.json()
+    path = f"/api/v1/todos/{todo['id']}"
+    files = set(directory.iterdir())
+    assert len(files) == 3
+    for fmt in ("PNG", "WEBP"):
+        # Each 4x3 frame fits on its own, but two frames exceed the budget.
+        change = {"images": [image_url(fmt, (4, 3), animated=True)]}
+        assert client.patch(path, headers=headers, json=change).status_code == 422
+    assert set(directory.iterdir()) == files
+    assert client.get(path, headers=headers).json()["image_ids"] == todo["image_ids"]

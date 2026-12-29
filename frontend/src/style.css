@@ -488,6 +488,19 @@ a {
   cursor: not-allowed;
 }
 
+.btn-soft {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+}
+
+.btn-soft:hover:not(:disabled),
+.btn-soft:focus-visible {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
 .btn-primary {
   background: var(--primary);
   border-color: var(--primary);
