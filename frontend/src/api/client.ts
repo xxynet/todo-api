@@ -25,6 +25,7 @@ type QueryParams = Record<string, QueryValue>
 
 interface RequestOptions {
   responseType?: 'blob'
+  signal?: AbortSignal
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: QueryParams
   body?: unknown
@@ -85,6 +86,9 @@ watch(
 )
 
 async function executeRequest<T>(path: string, options: RequestOptions, signal?: AbortSignal): Promise<T> {
+  if (options.signal) {
+    signal = signal ? AbortSignal.any([signal, options.signal]) : options.signal
+  }
   const headers: Record<string, string> = {}
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
   const token = session.token.value

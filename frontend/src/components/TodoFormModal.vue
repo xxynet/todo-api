@@ -266,8 +266,8 @@ async function patchExisting(): Promise<Todo | null> {
           </button>
           <span id="image-limits">{{ t('todo.images') }}</span>
         </div>
-        <div v-if="images.length" class="attachments">
-          <div v-for="(image, index) in images" :key="index" class="thumbnail">
+        <div v-if="images.length" class="todo-attachments">
+          <div v-for="(image, index) in images" :key="index" class="todo-thumbnail">
             <TodoImage :todo-id="todo?.id" :image="image" />
             <button
               class="remove-image"
@@ -340,22 +340,6 @@ async function patchExisting(): Promise<Todo | null> {
 .schedule-modes button:disabled { opacity: .55; cursor: wait; }
 .image-picker { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 #image-limits { font-size: 12px; color: var(--text-secondary); }
-.attachments { display: flex; flex-wrap: wrap; gap: 10px; }
-.thumbnail {
-  position: relative;
-  width: 112px;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
-}
-.thumbnail :deep(img) {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  object-fit: contain;
-}
 .remove-image {
   position: absolute;
   top: 5px;
@@ -375,7 +359,7 @@ async function patchExisting(): Promise<Todo | null> {
 .remove-image:hover { background: var(--danger); }
 .remove-image:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .thumbnail:not(:hover):not(:focus-within) .remove-image {
+  .todo-thumbnail:not(:hover):not(:focus-within) .remove-image {
     opacity: 0;
     pointer-events: none;
   }
