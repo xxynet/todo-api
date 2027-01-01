@@ -1260,6 +1260,19 @@ a {
   word-break: break-word;
 }
 
+.todo-attachments { display: flex; flex-wrap: wrap; gap: 10px; }
+.todo-thumbnail {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(112px, 100%);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
 .todo-meta {
   display: flex;
   align-items: center;

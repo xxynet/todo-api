@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import { t } from '../i18n'
 
@@ -12,8 +12,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
+const overlay = ref<HTMLElement | null>(null)
+
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') emit('close')
+  if (event.key !== 'Escape') return
+  const dialogs = document.querySelectorAll('body > .modal-overlay')
+  if (dialogs[dialogs.length - 1] === overlay.value) emit('close')
 }
 
 function onTab(event: KeyboardEvent): void {
@@ -52,12 +56,14 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="open"
+      ref="overlay"
       class="modal-overlay modal-overlay-center"
       @mousedown.self="emit('close')"
     >
-      <div class="modal-card" role="dialog" aria-modal="true" :style="{ maxWidth: width || '520px' }" @keydown.tab="onTab">
+      <div class="modal-card" role="dialog" :aria-label="title" aria-modal="true" :style="{ maxWidth: width || '520px' }" @keydown.tab="onTab">
         <header class="modal-header">
           <h3>{{ title }}</h3>
+          <slot name="actions" />
           <button class="modal-close" :aria-label="t('common.close')" @click="emit('close')">
             <Close class="icon" />
           </button>
