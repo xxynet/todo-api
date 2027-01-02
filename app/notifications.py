@@ -60,7 +60,7 @@ class Channel(Base):
         return self.address.rpartition("/")[2]
 
     deadline: Mapped[bool]
-    show_title: Mapped[bool]
+    show_description: Mapped[bool]
     english: Mapped[bool]
     since: Mapped[datetime]
 
@@ -82,7 +82,7 @@ class Preferences(BaseModel):
     server: str = DEFAULT_SERVER
     destination: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     deadline: bool = False
-    show_title: bool = False
+    show_description: bool = False
     english: bool = False
 
 
@@ -273,8 +273,13 @@ def claim(factory, channel_id, todo_id, due):
             message = "Todo due" if prefs.english else "待办截止提醒"
         else:
             return
-        if prefs.show_title:
-            message += " · " + todo.title
+        message += " · " + todo.title
+        if prefs.show_description and (description := (todo.description or "").strip()):
+            message += "\n" + description
+            # Leave room for a UTF-8 ellipsis in long ntfy messages.
+            encoded = message.encode("utf-8")
+            if len(encoded) > 4096:
+                message = encoded[:4093].decode("utf-8", errors="ignore") + "…"
         delivery = db.get(Delivery, (channel_id, todo_id, due))
         if delivery is None:
             delivery = Delivery(channel_id=channel_id, todo_id=todo_id, due=due, attempts=0)

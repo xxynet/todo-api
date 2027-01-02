@@ -62,6 +62,12 @@ def _migrate_legacy_schema(database_engine: Engine) -> None:
                 connection.execute(text("ALTER TABLE todos ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"))
             connection.execute(text("CREATE INDEX IF NOT EXISTS ix_todos_parent_id ON todos (parent_id)"))
 
+    if inspector.has_table("notification_channels"):
+        columns = {column["name"] for column in inspector.get_columns("notification_channels")}
+        if "show_title" in columns and "show_description" not in columns:
+            with database_engine.begin() as connection:
+                connection.execute(text("ALTER TABLE notification_channels RENAME COLUMN show_title TO show_description"))
+
     if "access_tokens" not in inspector.get_table_names():
         return
     columns = {column["name"] for column in inspector.get_columns("access_tokens")}

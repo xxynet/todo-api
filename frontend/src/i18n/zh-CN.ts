@@ -33,7 +33,7 @@ export const zhCN = {
   'notify.warn': '公共主题下，知道主题名的人都能收发消息。请使用随机主题并保密。',
   'notify.more': '高级设置',
   'notify.deadline': '截止时也提醒',
-  'notify.show_title': '包含待办标题',
+  'notify.show_description': '包含待办描述',
   'notify.test': '发送测试',
   'notify.sent': 'ntfy 已接受测试消息，请查看手机',
   'notify.saved': '通知设置已保存',

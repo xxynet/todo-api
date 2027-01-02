@@ -5,6 +5,7 @@ from datetime import timedelta
 import httpx
 
 from app import notifications as n
+from app.database import initialize_database
 from app.models import Todo
 from tests.test_auth import login
 
@@ -23,11 +24,28 @@ def test_preferences(client, monkeypatch):
     assert sent == [(None, "https://ntfy.sh", "test_topic", "测试通知")]
     assert not client.get(PATH, headers=headers).json()["channels"]
     row = client.post(PATH, headers=headers, json=data).json()
+    assert row["show_description"] is False
+    assert "show_title" not in row
     assert client.post(PATH, headers=headers, json=data).status_code == 409
     url = f"{PATH}/{row['id']}"
     assert not client.put(url, headers=headers, json={**data, "enabled": False}).json()["enabled"]
     assert client.delete(url, headers=headers).status_code == 204
     assert not client.get(PATH, headers=headers).json()["channels"]
+
+
+def test_description_migration_preserves_channel_switches(client, test_db):
+    headers = {"Authorization": "Bearer " + login(client)["access_token"]}
+    data = {"name": "Phone", "provider": "ntfy"}
+    rows = [
+        client.post(PATH, headers=headers, json={**data, "destination": topic, "show_description": enabled}).json()
+        for topic, enabled in (("first", True), ("second", False))
+    ]
+    engine = test_db.kw["bind"]
+    with engine.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE notification_channels RENAME COLUMN show_description TO show_title")
+    initialize_database(engine)
+    initialize_database(engine)
+    assert client.get(PATH, headers=headers).json()["channels"] == rows
 
 
 def test_notification_releases_connection_before_send(client, test_db, monkeypatch):
@@ -98,22 +116,22 @@ def test_dispatch(client, test_db, monkeypatch):
     monkeypatch.setitem(n.SENDERS, "ntfy", publish)
     with test_db() as db:
         db.add(n.Channel(user_id="admin", name="A", provider="ntfy", enabled=True, address="test", deadline=True,
-                              english=True, show_title=False, since=now))
+                              english=True, show_description=False, since=now))
         db.add(n.Channel(user_id="admin", name="B", provider="ntfy", enabled=True, address="second",
-                         deadline=False, english=True, show_title=False, since=now))
+                         deadline=False, english=True, show_description=True, since=now))
         for done in [True, False]:
-            db.add(Todo(user_id="admin", title="private", completed=done,
+            db.add(Todo(user_id="admin", title="Report", description="Draft", completed=done,
                         scheduled_start_at=now, scheduled_end_at=now + timedelta(minutes=2)))
         db.commit()
     asyncio.run(dispatch_all(test_db))
     asyncio.run(dispatch_all(test_db))
-    assert sorted(sent) == [("second", "Todo starts now"), ("test", "Todo starts now")]
+    assert sorted(sent) == [("second", "Todo starts now · Report\nDraft"), ("test", "Todo starts now · Report")]
     now += timedelta(minutes=1)
     asyncio.run(dispatch_all(test_db))
     now += timedelta(minutes=1)
     asyncio.run(dispatch_all(test_db))
     asyncio.run(dispatch_all(test_db))
-    assert sent[2:] == [("test", "Todo starts now"), ("test", "Todo due")]
+    assert sent[2:] == [("test", "Todo starts now · Report"), ("test", "Todo due · Report")]
 
 
 def test_credentials_loaded_with_channel(client, test_db):
@@ -138,7 +156,7 @@ def test_slow_channel_does_not_block_next_scan(client, test_db, monkeypatch):
     with test_db() as db:
         for topic in ("slow", "fast"):
             db.add(n.Channel(user_id="admin", name=topic, provider="ntfy", enabled=topic == "slow",
-                             address=topic, deadline=False, english=True, show_title=False, since=now))
+                             address=topic, deadline=False, english=True, show_description=True, since=now))
         db.add(Todo(user_id="admin", title="task", completed=False, scheduled_start_at=now))
         db.commit()
 
