@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from collections.abc import AsyncIterator
 from pathlib import PurePath
 
@@ -8,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
+from app.notifications import router as notifications_router, run_notifications
 from app import models  # noqa: F401
 from app.api.access_keys import router as keys_router
 from app.api.history import router as history_router
@@ -17,7 +19,7 @@ from app.api.setup import router as setup_router
 from app.api.todos import router as todos_router
 from app.api.users import router as users_router
 from app.config import Settings, get_settings
-from app.database import initialize_database
+from app.database import get_db, initialize_database
 
 
 class SPAStaticFiles(StaticFiles):
@@ -54,7 +56,16 @@ class SPAStaticFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     initialize_database()
-    yield
+    if get_db in _app.dependency_overrides:
+        yield
+        return
+    task = asyncio.create_task(run_notifications())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -67,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
+    app.include_router(notifications_router, prefix="/api/v1")
     app.include_router(keys_router, prefix="/api/v1")
     app.include_router(history_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
