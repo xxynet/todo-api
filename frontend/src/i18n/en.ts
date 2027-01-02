@@ -35,7 +35,7 @@ export const en: typeof zhCN = {
   'notify.warn': 'Anyone who knows a public topic can read and post messages. Keep it random and private.',
   'notify.more': 'Advanced settings',
   'notify.deadline': 'Also notify at the deadline',
-  'notify.show_title': 'Include todo titles',
+  'notify.show_description': 'Include todo descriptions',
   'notify.test': 'Send test',
   'notify.sent': 'Test accepted by ntfy. Check your phone.',
   'notify.saved': 'Notification settings saved',

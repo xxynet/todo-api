@@ -16,7 +16,7 @@ interface Channel {
   token?: string
   destination: string
   deadline: boolean
-  show_title: boolean
+  show_description: boolean
 }
 
 const emit = defineEmits<{ close: [] }>()
@@ -35,11 +35,11 @@ function back() {
 
 function create() {
   choosing.value = false
-  form.value = { name: '', provider: 'ntfy', enabled: true, server: 'https://ntfy.sh', destination: '', deadline: false, show_title: false }
+  form.value = { name: '', provider: 'ntfy', enabled: true, server: 'https://ntfy.sh', destination: '', deadline: false, show_description: false }
 }
 const busy = ref(false)
 const error = ref('')
-const options = ['deadline', 'show_title'] as const
+const options = ['deadline', 'show_description'] as const
 
 const actions = ref<HTMLElement>()
 
