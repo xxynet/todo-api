@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { ArrowRight, Key, Clock, Lock, User } from '@element-plus/icons-vue'
+import { ArrowRight, Bell, Key, Clock, Lock, User } from '@element-plus/icons-vue'
 import { getErrorMessage } from '../api/client'
 import { getMyActivity, updateMe } from '../api/users'
 import type { ActivityDay } from '../api/types'
@@ -13,6 +13,9 @@ import AppModal from '../components/AppModal.vue'
 import AccessKeysModal from '../components/AccessKeysModal.vue'
 import HistoryModal from '../components/HistoryModal.vue'
 
+import NotificationsModal from '../components/NotificationsModal.vue'
+
+const notificationsOpen = ref(false)
 const keysOpen = ref(false)
 const historyOpen = ref(false)
 const session = useSession()
@@ -177,6 +180,9 @@ async function savePassword(): Promise<void> {
           {{ t('profile.passwordTitle') }}
           <ArrowRight class="icon" />
         </button>
+        <button type="button" aria-haspopup="dialog" @click="notificationsOpen = true">
+          <Bell class="icon" />{{ t('notify.title') }}<ArrowRight class="icon" />
+        </button>
         <button type="button" aria-haspopup="dialog" @click="keysOpen = true">
           <Key class="icon" />{{ t('keys.title') }}<ArrowRight class="icon" />
         </button>
@@ -193,6 +199,7 @@ async function savePassword(): Promise<void> {
 
     </div>
 
+    <NotificationsModal v-if="notificationsOpen" @close="notificationsOpen = false" />
     <AccessKeysModal :open="keysOpen" @close="keysOpen = false" />
     <HistoryModal :open="historyOpen" @close="historyOpen = false" />
     <AppModal
