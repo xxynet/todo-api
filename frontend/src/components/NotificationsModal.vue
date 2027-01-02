@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { ArrowRight, Bell } from '@element-plus/icons-vue'
 import { ApiError, apiRequest } from '../api/client'
 import { useI18n } from '../i18n'
@@ -41,7 +41,20 @@ const busy = ref(false)
 const error = ref('')
 const options = ['deadline', 'show_title'] as const
 
+const actions = ref<HTMLElement>()
+
+function focusPanel() {
+  const dialog = actions.value?.closest('[role="dialog"]')
+  const target = dialog?.querySelector<HTMLElement>(
+    '.modal-body input:enabled, .modal-body button:enabled, .modal-footer button:enabled',
+  ) ?? dialog?.querySelector<HTMLElement>('.modal-close')
+  target?.focus()
+}
+
+watch([form, choosing, removing, busy], focusPanel, { flush: 'post' })
+
 onMounted(async () => {
+  focusPanel()
   try {
     settings.value = await apiRequest(path)
   } catch {
@@ -85,7 +98,9 @@ async function submit(action: 'test' | 'save' | 'delete') {
 }
 
 function generate() {
-  if (form.value) form.value.destination = 'todo-' + crypto.randomUUID()
+  if (!form.value) return
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  form.value.destination = 'todo-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 </script>
 
@@ -156,7 +171,7 @@ function generate() {
     <p v-else-if="!error">{{ t('common.loading') }}</p>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <template #footer>
-      <div class="actions">
+      <div ref="actions" class="actions">
         <button v-if="form || choosing" class="btn" :disabled="busy" @click="removing ? removing = false : back()">{{ t('notify.back') }}</button>
         <button v-if="form?.id" class="btn danger" :disabled="busy" @click="removing ? submit('delete') : removing = true">{{ t('notify.remove') }}</button>
         <template v-if="form && !removing">

@@ -1,3 +1,5 @@
+import asyncio
+from unittest.mock import AsyncMock
 from datetime import timedelta
 
 import httpx
@@ -11,7 +13,7 @@ PATH = "/api/v1/users/me/notifications"
 
 def test_preferences(client, monkeypatch):
     sent = []
-    monkeypatch.setitem(n.SENDERS, "ntfy", lambda *args: sent.append(args))
+    monkeypatch.setitem(n.SENDERS, "ntfy", AsyncMock(side_effect=lambda *args: sent.append(args)))
     assert client.get(PATH).status_code == 401
     headers = {"Authorization": "Bearer " + login(client)["access_token"]}
     assert not client.get(PATH, headers=headers).json()["channels"]
@@ -33,13 +35,13 @@ def test_custom_server(client, monkeypatch):
     calls = []
     monkeypatch.setattr(n.socket, "getaddrinfo", lambda *a, **kw: [(0,0,0,0,("1.1.1.1",443))])
 
-    def send(self, request, **kwargs):
+    async def send(self, request, **kwargs):
         calls.append((request.headers["host"], request.headers.get("authorization")))
         assert request.url.host == "1.1.1.1"
         assert request.extensions["sni_hostname"] == request.headers["host"]
         return httpx.Response(200, request=request)
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
     headers = {"Authorization": "Bearer " + login(client)["access_token"]}
     data = {"name": "Phone", "provider": "ntfy", "destination": "same"}
     for url in ["https://ntfy.sh", server]:
@@ -62,14 +64,20 @@ def test_custom_server(client, monkeypatch):
     assert "tk_demo" not in client.get(PATH, headers=headers).text
 
 
+async def dispatch_all(factory):
+    active = {}
+    await n.scan(factory, active, asyncio.Semaphore(n.MAX_IN_FLIGHT))
+    await asyncio.gather(*active.values())
+
+
 def test_dispatch(client, test_db, monkeypatch):
     now = n.now_utc()
     monkeypatch.setattr(n, "now_utc", lambda: now)
     sent = []
 
-    def publish(user_id, server, topic, message):
+    async def publish(user_id, server, topic, message):
         sent.append((topic, message))
-        if len(sent) == 1:
+        if topic == "test" and sent.count((topic, message)) == 1:
             raise httpx.ConnectError("offline")
 
     monkeypatch.setitem(n.SENDERS, "ntfy", publish)
@@ -82,13 +90,72 @@ def test_dispatch(client, test_db, monkeypatch):
             db.add(Todo(user_id="admin", title="private", completed=done,
                         scheduled_start_at=now, scheduled_end_at=now + timedelta(minutes=2)))
         db.commit()
-    n.dispatch(test_db)
-    n.dispatch(test_db)
-    assert sent == [("test", "Todo starts now"), ("second", "Todo starts now")]
+    asyncio.run(dispatch_all(test_db))
+    asyncio.run(dispatch_all(test_db))
+    assert sorted(sent) == [("second", "Todo starts now"), ("test", "Todo starts now")]
     now += timedelta(minutes=1)
-    n.dispatch(test_db)
+    asyncio.run(dispatch_all(test_db))
     now += timedelta(minutes=1)
-    n.dispatch(test_db)
-    n.dispatch(test_db)
-    assert sent == [("test", "Todo starts now"), ("second", "Todo starts now"),
-                    ("test", "Todo starts now"), ("test", "Todo due")]
+    asyncio.run(dispatch_all(test_db))
+    asyncio.run(dispatch_all(test_db))
+    assert sent[2:] == [("test", "Todo starts now"), ("test", "Todo due")]
+
+
+def test_credentials_loaded_with_channel(client, test_db):
+    headers = {"Authorization": "Bearer " + login(client)["access_token"]}
+    data = {"name": "Phone", "provider": "ntfy", "destination": "private", "token": "tk_demo"}
+    channel_id = client.post(PATH, headers=headers, json=data).json()["id"]
+    with test_db() as db:
+        channel = db.get(n.Channel, channel_id)
+    # Access after detaching would fail if the token required a second lazy query.
+    assert channel.server == n.DEFAULT_SERVER
+    assert channel.credential.token == "tk_demo"
+
+
+def test_bad_hostname(client):
+    headers = {"Authorization": "Bearer " + login(client)["access_token"]}
+    payload = {"name": "Phone", "provider": "ntfy", "destination": "test", "server": "https://a..com"}
+    assert client.post(PATH + "/test", headers=headers, json=payload).status_code == 502
+
+
+def test_slow_channel_does_not_block_next_scan(client, test_db, monkeypatch):
+    now = n.now_utc()
+    with test_db() as db:
+        for topic in ("slow", "fast"):
+            db.add(n.Channel(user_id="admin", name=topic, provider="ntfy", enabled=topic == "slow",
+                             address=topic, deadline=False, english=True, show_title=False, since=now))
+        db.add(Todo(user_id="admin", title="task", completed=False, scheduled_start_at=now))
+        db.commit()
+
+    async def scenario():
+        started, cancelled, delivered = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def publish(token, server, topic, message):
+            if topic == "slow":
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            else:
+                delivered.set()
+
+        monkeypatch.setitem(n.SENDERS, "ntfy", publish)
+        monkeypatch.setattr(n, "SEND_TIMEOUT", 0.5)
+        active = {}
+        slots = asyncio.Semaphore(2)
+        await n.scan(test_db, active, slots)
+        await asyncio.wait_for(started.wait(), 2)
+        with test_db() as db:
+            db.query(n.Channel).filter_by(name="fast").update({"enabled": True})
+            db.commit()
+        await n.scan(test_db, active, slots)
+        await asyncio.wait_for(delivered.wait(), 2)
+        assert not cancelled.is_set()
+        await asyncio.gather(*active.values())
+        assert cancelled.is_set()
+
+    asyncio.run(scenario())
+    with test_db() as db:
+        assert db.query(n.Delivery).filter_by(retry_at=None).count() == 1
+        assert db.query(n.Delivery).count() == 2

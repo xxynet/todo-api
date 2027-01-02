@@ -16,6 +16,14 @@ import HistoryModal from '../components/HistoryModal.vue'
 import NotificationsModal from '../components/NotificationsModal.vue'
 
 const notificationsOpen = ref(false)
+const notificationsTrigger = ref<HTMLButtonElement>()
+
+async function closeNotifications() {
+  notificationsOpen.value = false
+  await nextTick()
+  notificationsTrigger.value?.focus()
+}
+
 const keysOpen = ref(false)
 const historyOpen = ref(false)
 const session = useSession()
@@ -142,7 +150,7 @@ async function savePassword(): Promise<void> {
       </div>
     </header>
 
-    <div class="profile-grid" :inert="!!editor || keysOpen || historyOpen">
+    <div class="profile-grid" :inert="!!editor || keysOpen || historyOpen || notificationsOpen">
       <section class="card profile-card">
         <div class="profile-identity">
           <span class="avatar">{{ avatarText }}</span>
@@ -180,7 +188,7 @@ async function savePassword(): Promise<void> {
           {{ t('profile.passwordTitle') }}
           <ArrowRight class="icon" />
         </button>
-        <button type="button" aria-haspopup="dialog" @click="notificationsOpen = true">
+        <button ref="notificationsTrigger" type="button" aria-haspopup="dialog" @click="notificationsOpen = true">
           <Bell class="icon" />{{ t('notify.title') }}<ArrowRight class="icon" />
         </button>
         <button type="button" aria-haspopup="dialog" @click="keysOpen = true">
@@ -199,7 +207,7 @@ async function savePassword(): Promise<void> {
 
     </div>
 
-    <NotificationsModal v-if="notificationsOpen" @close="notificationsOpen = false" />
+    <NotificationsModal v-if="notificationsOpen" @close="closeNotifications" />
     <AccessKeysModal :open="keysOpen" @close="keysOpen = false" />
     <HistoryModal :open="historyOpen" @close="historyOpen = false" />
     <AppModal

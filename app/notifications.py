@@ -6,7 +6,7 @@ from typing import Literal
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import ForeignKey, UniqueConstraint, select
 from sqlalchemy.exc import IntegrityError
@@ -45,7 +45,7 @@ class Channel(Base):
     enabled: Mapped[bool]
     address: Mapped[str] = mapped_column("destination")
 
-    credential: Mapped[Credential | None] = relationship(cascade="all, delete-orphan", single_parent=True)
+    credential: Mapped[Credential | None] = relationship(lazy="joined", cascade="all, delete-orphan", single_parent=True)
 
     @property
     def has_token(self):
@@ -181,15 +181,15 @@ def resolve_token(row, data):
     return None
 
 
-def publish(token: str | None, server: str, topic: str, message: str):
+async def publish(token: str | None, server: str, topic: str, message: str):
     url = httpx.URL(server + "/")
     if url.scheme != "https" or url.userinfo:
         raise httpx.RequestError("Invalid ntfy server")
     try:
-        addresses = [ip_address(item[4][0]) for item in socket.getaddrinfo(
-            url.raw_host.decode(), url.port or 443, type=socket.SOCK_STREAM
+        addresses = [ip_address(item[4][0]) for item in await asyncio.to_thread(
+            socket.getaddrinfo, url.raw_host.decode(), url.port or 443, type=socket.SOCK_STREAM
         )]
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise httpx.RequestError("Cannot resolve ntfy host") from exc
     if not addresses or any(not addr.is_global or addr.is_multicast or addr.is_reserved
                             or getattr(addr, "ipv4_mapped", None) for addr in addresses):
@@ -198,8 +198,8 @@ def publish(token: str | None, server: str, topic: str, message: str):
     headers = {"Host": url.netloc.decode()}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    with httpx.Client(timeout=6, follow_redirects=False, trust_env=False) as client:
-        with client.stream("POST", url.copy_with(host=str(addresses[0])), headers=headers,
+    async with httpx.AsyncClient(timeout=SEND_TIMEOUT, follow_redirects=False, trust_env=False) as client:
+        async with client.stream("POST", url.copy_with(host=str(addresses[0])), headers=headers,
                         extensions={"sni_hostname": url.raw_host.decode()},
                         json={"topic": topic, "message": message, "title": "Todo"},
                         ) as result:
@@ -207,77 +207,132 @@ def publish(token: str | None, server: str, topic: str, message: str):
 
 
 SENDERS = {"ntfy": publish}
+SEND_TIMEOUT = 6
+MAX_IN_FLIGHT = 8
+
+
+async def send(provider, token, server, topic, message):
+    try:
+        await asyncio.wait_for(SENDERS[provider](token, server, topic, message), SEND_TIMEOUT)
+    except asyncio.TimeoutError as exc:
+        raise httpx.TimeoutException("Notification delivery timed out") from exc
+
+
+def test_token(data: ChannelInput, user: CurrentUser, db: DbSession):
+    row = owned_channel(db, user, data.channel_id) if data.channel_id is not None else None
+    return resolve_token(row, data)
 
 
 @router.post("/test")
-def test_notification(data: ChannelInput, user: CurrentUser, db: DbSession):
-    row = owned_channel(db, user, data.channel_id) if data.channel_id is not None else None
-    token = resolve_token(row, data)
+async def test_notification(data: ChannelInput, token: str | None = Depends(test_token)):
     try:
-        SENDERS[data.provider](token, data.server, data.destination, "Test notification" if data.english else "测试通知")
+        message = "Test notification" if data.english else "测试通知"
+        await send(data.provider, token, data.server, data.destination, message)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "ntfy delivery failed") from exc
 
 
-def dispatch(factory=SessionLocal):
+def pending_channels(factory):
     now = now_utc()
     cutoff = now - timedelta(minutes=30)
     with factory() as db:
         events = set()
         for field in (Todo.scheduled_start_at, Todo.scheduled_end_at):
-            query = select(Todo.id, field, Channel.id).join(Channel, Todo.user_id == Channel.user_id).where(
+            query = select(Todo.id, field, Channel.id).join(Channel, Todo.user_id == Channel.user_id).outerjoin(
+                Delivery, (Delivery.channel_id == Channel.id) & (Delivery.todo_id == Todo.id) & (Delivery.due == field)
+            ).where(
+                Delivery.channel_id.is_(None) | ((Delivery.retry_at <= now) & (Delivery.attempts < 3)),
                 Channel.enabled, ~Todo.completed, field.between(cutoff, now), field >= Channel.since
             )
             if field is Todo.scheduled_end_at:
                 query = query.where(Channel.deadline)
             events.update(db.execute(query).all())
 
-    for todo_id, due, channel_id in sorted(events):
-        with factory() as db:
-            todo = db.get(Todo, todo_id)
-            if not todo or todo.completed:
-                continue
-            prefs = db.get(Channel, channel_id)
-            if not prefs or prefs.user_id != todo.user_id or not prefs.enabled or due < prefs.since:
-                continue
-            token = prefs.credential.token if prefs.credential else None
-            if due == todo.scheduled_start_at:
-                message = "Todo starts now" if prefs.english else "待办开始提醒"
-            elif prefs.deadline and due == todo.scheduled_end_at:
-                message = "Todo due" if prefs.english else "待办截止提醒"
-            else:
-                continue
-            if prefs.show_title:
-                message += " · " + todo.title
-            delivery = db.get(Delivery, (channel_id, todo_id, due))
-            if delivery is None:
-                delivery = Delivery(channel_id=channel_id, todo_id=todo_id, due=due, attempts=0)
-                db.add(delivery)
-            elif not delivery.retry_at or delivery.retry_at > now or delivery.attempts >= 3:
-                continue
-            delivery.attempts += 1
-            delivery.retry_at = now_utc() + timedelta(minutes=1)
+    channels = {}
+    for todo_id, due, channel_id in sorted(events, key=lambda event: event[1]):
+        channels.setdefault(channel_id, []).append((todo_id, due))
+    return channels
+
+
+def claim(factory, channel_id, todo_id, due):
+    with factory() as db:
+        now = now_utc()
+        todo = db.get(Todo, todo_id)
+        if not todo or todo.completed or due < now - timedelta(minutes=30):
+            return
+        prefs = db.get(Channel, channel_id)
+        if not prefs or prefs.user_id != todo.user_id or not prefs.enabled or due < prefs.since:
+            return
+        token = prefs.credential.token if prefs.credential else None
+        if due == todo.scheduled_start_at:
+            message = "Todo starts now" if prefs.english else "待办开始提醒"
+        elif prefs.deadline and due == todo.scheduled_end_at:
+            message = "Todo due" if prefs.english else "待办截止提醒"
+        else:
+            return
+        if prefs.show_title:
+            message += " · " + todo.title
+        delivery = db.get(Delivery, (channel_id, todo_id, due))
+        if delivery is None:
+            delivery = Delivery(channel_id=channel_id, todo_id=todo_id, due=due, attempts=0)
+            db.add(delivery)
+        elif not delivery.retry_at or delivery.retry_at > now or delivery.attempts >= 3:
+            return
+        delivery.attempts += 1
+        delivery.retry_at = now_utc() + timedelta(minutes=1)
+        try:
+            db.commit()
+        except (IntegrityError, StaleDataError):
+            db.rollback()
+            return
+        return prefs.provider, token, prefs.server, prefs.destination, message, delivery.attempts
+
+
+def mark_sent(factory, channel_id, todo_id, due, attempt):
+    with factory() as db:
+        delivery = db.get(Delivery, (channel_id, todo_id, due))
+        if delivery and delivery.attempts == attempt:
+            delivery.retry_at = None
             try:
                 db.commit()
-            except (IntegrityError, StaleDataError):
-                db.rollback()
-                continue
+            except StaleDataError:
+                db.rollback()  # Channel or todo removed while sending.
+
+
+async def dispatch(factory, channel_id, events, slots):
+    for todo_id, due in events:
+        async with slots:
             try:
-                SENDERS[prefs.provider](token, prefs.server, prefs.destination, message)
-            except httpx.HTTPError:
-                logger.exception("ntfy failed for todo %s", todo_id)
-            else:
-                delivery.retry_at = None
-                try:
-                    db.commit()
-                except StaleDataError:
-                    db.rollback()  # Channel or todo removed while sending.
+                request = await asyncio.to_thread(claim, factory, channel_id, todo_id, due)
+                if request is None:
+                    continue
+                provider, token, server, topic, message, attempt = request
+                await send(provider, token, server, topic, message)
+                await asyncio.to_thread(mark_sent, factory, channel_id, todo_id, due, attempt)
+            except Exception:
+                logger.exception("Notification failed for channel %s, todo %s", channel_id, todo_id)
+
+
+async def scan(factory, active, slots):
+    channels = await asyncio.to_thread(pending_channels, factory)
+    for channel_id, events in channels.items():
+        if channel_id not in active:
+            task = asyncio.create_task(dispatch(factory, channel_id, events, slots))
+            active[channel_id] = task
+            task.add_done_callback(lambda _, key=channel_id: active.pop(key, None))
 
 
 async def run_notifications():
-    while True:
-        await asyncio.sleep(15)
-        try:
-            await asyncio.to_thread(dispatch)
-        except Exception:
-            logger.exception("Notification scan failed")
+    active = {}
+    slots = asyncio.Semaphore(MAX_IN_FLIGHT)
+    try:
+        while True:
+            await asyncio.sleep(15)
+            try:
+                await scan(SessionLocal, active, slots)
+            except Exception:
+                logger.exception("Notification scan failed")
+    finally:
+        for task in active.values():
+            task.cancel()
+        await asyncio.gather(*active.values(), return_exceptions=True)
