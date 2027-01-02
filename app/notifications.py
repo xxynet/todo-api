@@ -220,7 +220,10 @@ async def send(provider, token, server, topic, message):
 
 def test_token(data: ChannelInput, user: CurrentUser, db: DbSession):
     row = owned_channel(db, user, data.channel_id) if data.channel_id is not None else None
-    return resolve_token(row, data)
+    token = resolve_token(row, data)
+    # End the read-only auth/channel transaction before waiting on ntfy.
+    db.rollback()
+    return token
 
 
 @router.post("/test")

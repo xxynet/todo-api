@@ -30,6 +30,21 @@ def test_preferences(client, monkeypatch):
     assert not client.get(PATH, headers=headers).json()["channels"]
 
 
+def test_notification_releases_connection_before_send(client, test_db, monkeypatch):
+    headers = {"Authorization": "Bearer " + login(client)["access_token"]}
+    data = {"name": "Phone", "provider": "ntfy", "destination": "test"}
+    pool = test_db.kw["bind"].pool
+
+    async def publish(token, server, topic, message):
+        assert pool.checkedout() == 0
+
+    monkeypatch.setitem(n.SENDERS, "ntfy", publish)
+    assert client.post(PATH + "/test", headers=headers, json=data).is_success
+    channel = client.post(PATH, headers=headers, json={**data, "token": "tk_demo"}).json()
+    data["channel_id"] = channel["id"]
+    assert client.post(PATH + "/test", headers=headers, json=data).is_success
+
+
 def test_custom_server(client, monkeypatch):
     server = "https://push.example.org"
     calls = []
